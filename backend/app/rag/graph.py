@@ -13,6 +13,7 @@
 """
 
 import re
+from collections.abc import AsyncIterator
 from typing import TypedDict
 
 from langchain_core.documents import Document
@@ -190,6 +191,14 @@ class RAGAgent:
     ) -> RAGState:
         return await self.graph.ainvoke({"question": question, "history": history or []}, config=config)
 
+
+    def astream_events(
+        self, question: str, history: list[BaseMessage] | None = None, config: dict | None = None
+    ) -> AsyncIterator[dict]:
+        """Stream LangGraph events: node starts, LLM token chunks and the final state."""
+        return self.graph.astream_events(
+            {"question": question, "history": history or []}, config=config, version="v2"
+        )
 
 def history_to_messages(rows: list[tuple[str, str]]) -> list[BaseMessage]:
     return [HumanMessage(c) if role == "user" else AIMessage(c) for role, c in rows]
