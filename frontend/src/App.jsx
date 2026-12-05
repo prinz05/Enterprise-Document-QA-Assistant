@@ -18,6 +18,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const bottomRef = useRef(null);
+  const abortRef = useRef(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -65,30 +66,63 @@ export default function App() {
     setInput("");
     setError("");
     setBusy(true);
-    setMessages((m) => [...m, { id: `tmp-${Date.now()}`, role: "user", content: text }]);
+
+    const pendingId = `pending-${Date.now()}`;
+    const update = (patch) =>
+      setMessages((list) => list.map((m) => (m.id === pendingId ? { ...m, ...patch(m) } : m)));
+    setMessages((m) => [
+      ...m,
+      { id: `user-${Date.now()}`, role: "user", content: text },
+      { id: pendingId, role: "assistant", content: "", streaming: true, status: "Starting" },
+    ]);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let finished = false;
     try {
-      const res = await api.chat(text, activeId);
-      setActiveId(res.conversation_id);
-      setMessages((m) => [
-        ...m,
-        {
-          id: res.message_id,
-          role: "assistant",
-          content: res.answer,
-          citations: res.citations,
-          latency_ms: res.latency_ms,
-          input_tokens: res.usage.input_tokens,
-          output_tokens: res.usage.output_tokens,
-          cost_usd: res.usage.cost_usd,
-          rewritten_query: res.rewritten_query,
+      await api.chatStream(
+        text,
+        activeId,
+        (event) => {
+          if (event.type === "conversation") {
+            setActiveId(event.conversation_id);
+          } else if (event.type === "status") {
+            update(() => ({ status: event.label }));
+          } else if (event.type === "token") {
+            update((m) => ({ content: m.content + event.text }));
+          } else if (event.type === "done") {
+            finished = true;
+            update(() => ({
+              id: event.message_id,
+              content: event.answer,
+              streaming: false,
+              citations: event.citations,
+              latency_ms: event.latency_ms,
+              input_tokens: event.usage.input_tokens,
+              output_tokens: event.usage.output_tokens,
+              cost_usd: event.usage.cost_usd,
+              rewritten_query: event.rewritten_query,
+            }));
+          } else if (event.type === "error") {
+            throw new Error(event.detail);
+          }
         },
-      ]);
+        controller.signal
+      );
+      if (!finished) throw new Error("The connection closed before the answer finished.");
       refresh();
     } catch (e) {
-      setError(e.message);
+      // Drop the unfinished answer: the server only saves complete turns.
+      setMessages((list) => list.filter((m) => m.id !== pendingId));
+      if (e.name !== "AbortError") setError(e.message);
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
+  }
+
+  function stop() {
+    abortRef.current?.abort();
   }
 
   async function upload(files) {
@@ -144,7 +178,6 @@ export default function App() {
           {messages.map((m) => (
             <ChatMessage key={m.id} message={m} />
           ))}
-          {busy && <div className="msg assistant thinking">Searching documents…</div>}
           <div ref={bottomRef} />
         </section>
 
@@ -169,9 +202,15 @@ export default function App() {
               }
             }}
           />
-          <button type="submit" disabled={busy || !input.trim()}>
-            Send
-          </button>
+          {busy ? (
+            <button type="button" className="stop" onClick={stop}>
+              Stop
+            </button>
+          ) : (
+            <button type="submit" disabled={!input.trim()}>
+              Send
+            </button>
+          )}
         </form>
       </main>
     </div>

@@ -114,11 +114,33 @@ npm run dev        # http://localhost:5173, proxies /api to :8000
 | `POST` | `/api/documents` | Upload and index one or more files (`multipart/form-data`, field `files`) |
 | `GET` | `/api/documents` | List indexed documents |
 | `DELETE` | `/api/documents/{id}` | Remove a document and its vectors |
+| `POST` | `/api/chat/stream` | Same request, streamed as Server-Sent Events (used by the UI, see below) |
 | `POST` | `/api/chat` | `{question, conversation_id?}` → answer, citations, latency, tokens, cost |
 | `GET` | `/api/conversations` | List conversations |
 | `GET` | `/api/conversations/{id}/messages` | Conversation history |
 | `DELETE` | `/api/conversations/{id}` | Delete a conversation |
 | `GET` | `/api/health` | Health and config |
+
+### Streaming
+
+`POST /api/chat/stream` runs the same LangGraph agent through `astream_events` and sends Server-Sent Events:
+
+| Event | Payload | When |
+|---|---|---|
+| `conversation` | `conversation_id` | Immediately |
+| `status` | `step`, `label` (e.g. `retrieve`, "Searching documents") | As each graph node starts |
+| `token` | `text` | Each chunk of the answer from the `generate` node |
+| `done` | Same fields as `POST /api/chat` | After the turn is saved |
+| `error` | `detail` | If the turn fails (no partial turn is saved) |
+
+```bash
+curl -N -X POST localhost:8000/api/chat/stream \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How many PTO days can I carry over?"}'
+```
+
+The chat UI shows each step while the agent searches, renders the answer as it streams, and has a
+Stop button that cancels the request.
 
 ## Observability (Langfuse)
 

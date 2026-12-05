@@ -18,8 +18,14 @@ function Citation({ c }) {
 export default function ChatMessage({ message }) {
   const m = message;
   return (
-    <div className={`msg ${m.role}`}>
-      {m.role === "assistant" ? <ReactMarkdown>{m.content}</ReactMarkdown> : <p>{m.content}</p>}
+    <div className={`msg ${m.role}${m.streaming ? " streaming" : ""}`}>
+      {m.streaming && !m.content ? (
+        <p className="status muted">{m.status}…</p>
+      ) : m.role === "assistant" ? (
+        <ReactMarkdown>{m.content}</ReactMarkdown>
+      ) : (
+        <p>{m.content}</p>
+      )}
 
       {m.citations?.length > 0 && (
         <div className="sources">

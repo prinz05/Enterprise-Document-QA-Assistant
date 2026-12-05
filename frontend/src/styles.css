@@ -193,11 +193,6 @@ button.icon:hover {
   border: 1px solid var(--border);
 }
 
-.msg.thinking {
-  color: var(--muted);
-  font-style: italic;
-}
-
 .sources {
   margin-top: 12px;
   padding-top: 8px;
@@ -259,5 +254,50 @@ button.icon:hover {
   }
   .sidebar {
     display: none;
+  }
+}
+
+.composer button.stop {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.msg .status {
+  font-style: italic;
+}
+
+.msg .status::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+/* Blinking cursor after the last streamed word */
+.msg.streaming > :last-child::after {
+  content: "▍";
+  margin-left: 2px;
+  color: var(--accent);
+  animation: blink 1s steps(2, start) infinite;
+}
+
+.msg.streaming > .status::after {
+  content: none;
+}
+
+@keyframes blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
   }
 }

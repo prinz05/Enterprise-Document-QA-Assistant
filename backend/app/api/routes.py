@@ -1,6 +1,9 @@
+import json
+import logging
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +14,7 @@ from app.rag.loader import UnsupportedFileError
 from app.rag.vectorstore import VectorIndex
 from app.schemas import ChatRequest, ChatResponse, ConversationOut, DocumentOut, MessageOut
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
 
@@ -102,6 +106,42 @@ async def chat(
 ):
     return await services.chat_turn(
         session, agent, settings, question=body.question.strip(), conversation_id=body.conversation_id
+    )
+
+
+def _sse(event: dict) -> str:
+    return f"event: {event['type']}\ndata: {json.dumps(event, default=str)}\n\n"
+
+
+@router.post("/chat/stream")
+async def chat_stream(
+    body: ChatRequest,
+    request: Request,
+    agent: RAGAgent = Depends(get_agent),
+    settings: Settings = Depends(get_settings),
+):
+    """Server-Sent Events: ``conversation``, ``status``, ``token``, then ``done`` (or ``error``)."""
+
+    async def events() -> AsyncIterator[str]:
+        # The session lives inside the generator: it must outlive the endpoint function.
+        async with request.app.state.sessionmaker() as session:
+            try:
+                async for event in services.chat_turn_events(
+                    session,
+                    agent,
+                    settings,
+                    question=body.question.strip(),
+                    conversation_id=body.conversation_id,
+                ):
+                    yield _sse(event)
+            except Exception:
+                logger.exception("Streaming chat turn failed")
+                yield _sse({"type": "error", "detail": "The assistant failed to answer. Please try again."})
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
