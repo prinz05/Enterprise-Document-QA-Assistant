@@ -9,6 +9,12 @@ retrieval changes.
 
 **Stack:** Python · FastAPI · LangChain · LangGraph · AWS Bedrock · Qdrant · PostgreSQL · Langfuse · React
 
+![Chat interface showing cited answers and an expanded source passage](docs/screenshot.png)
+
+<sub>Screenshot taken in offline demo mode (`LLM_PROVIDER=fake`): answers are the best-matching sentence from
+the retrieved passage, and token/cost counters read 0 because no model is called. With Bedrock, Claude writes
+the answers.</sub>
+
 ## Architecture
 
 ```
@@ -134,10 +140,32 @@ python -m eval.run_eval --label k4 --k 4 --compare baseline
 python -m eval.run_eval --label chunks500 --chunk-size 500 --compare baseline
 ```
 
-Metrics: retrieval hit rate, citation precision, keyword recall, abstention accuracy, LLM-judge
-faithfulness and correctness (1–5), p50/p95 latency, average tokens and cost per question.
 Results are saved to `eval/results/<label>.json`; with Langfuse enabled, every eval question is traced
 and its scores are attached to the trace so runs can be compared in the Langfuse UI.
+
+### Metrics
+
+| Metric | What it measures |
+|---|---|
+| Retrieval hit rate | A passage from an expected source document survived relevance grading |
+| Citation precision | Share of cited passages that come from an expected source |
+| Keyword recall | Share of must-include facts (e.g. "14", "2 weeks") present in the answer |
+| Abstention accuracy | Out-of-scope questions answered with "not found" and no citations |
+| Judge faithfulness / correctness | LLM-as-judge scores (1–5): claims supported by context; matches the reference |
+| Latency p50 / p95 | End-to-end agent time per question |
+| Avg tokens / cost | Tokens across all graph steps, priced with `PRICE_*_PER_MTOK` |
+
+### Results
+
+Bedrock results are pending: they will be added after the first run against AWS Bedrock with the
+12-question sample set (`python -m eval.run_eval --label baseline`).
+
+| Run | Model | k | Chunk size | Hit rate | Citation precision | Keyword recall | Abstention | Faithfulness | Correctness | p50 latency | Avg cost |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | Claude Opus 5.5 (Bedrock) | 6 | 1000 | — | — | — | — | — | — | — | — |
+
+Offline mode (`LLM_PROVIDER=fake`) also runs the eval end to end and is used as a smoke test in CI, but
+its scores reflect keyword matching and a stub judge, not model quality, so they are not reported here.
 
 ## Tests
 
@@ -146,7 +174,8 @@ cd backend
 pytest
 ```
 
-The tests run fully offline (fake model, in-memory Qdrant, SQLite), as does CI.
+The tests run fully offline, as does CI. Offline mode uses keyword-hashing embeddings, an in-memory
+Qdrant, SQLite and a stub model that answers with the best-matching source sentence.
 
 ## Configuration
 
