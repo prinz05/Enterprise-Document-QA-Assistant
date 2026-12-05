@@ -1,18 +1,31 @@
 import json
 import logging
 from collections.abc import AsyncIterator
+from pathlib import PurePath
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db, services
+from app.auth import create_token, current_user, hash_password, verify_password
 from app.config import Settings
 from app.rag.graph import RAGAgent
-from app.rag.loader import UnsupportedFileError
+from app.rag.loader import SUPPORTED_EXTENSIONS
 from app.rag.vectorstore import VectorIndex
-from app.schemas import ChatRequest, ChatResponse, ConversationOut, DocumentOut, MessageOut
+from app.schemas import (
+    ChatRequest,
+    ChatResponse,
+    ConversationOut,
+    Credentials,
+    DocumentOut,
+    DocumentUpdate,
+    MessageOut,
+    TokenOut,
+    UserOut,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
@@ -36,77 +49,180 @@ def get_agent(request: Request) -> RAGAgent:
 
 
 @router.get("/health")
-async def health(settings: Settings = Depends(get_settings)) -> dict:
+async def health(settings: Settings = Depends(get_settings), index: VectorIndex = Depends(get_index)) -> dict:
     return {
         "status": "ok",
         "llm_provider": settings.llm_provider,
         "model": settings.bedrock_chat_model_id,
+        "retrieval_mode": index.retrieval_mode.value,
+        "reranker": settings.rerank_provider,
         "tracing": settings.langfuse_enabled,
     }
 
 
+# ---- auth --------------------------------------------------------------
+def _token_response(request: Request, user: db.User) -> TokenOut:
+    settings: Settings = request.app.state.settings
+    token = create_token(user.id, request.app.state.jwt_secret, settings.jwt_expire_minutes)
+    return TokenOut(access_token=token, user=UserOut.model_validate(user))
+
+
+@router.post("/auth/register", response_model=TokenOut, status_code=201)
+async def register(
+    body: Credentials,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    if not settings.allow_registration:
+        raise HTTPException(403, "Registration is disabled")
+    email = body.email.strip().lower()
+    if await session.scalar(select(db.User).where(db.User.email == email)):
+        raise HTTPException(409, "An account with this email already exists")
+    user = db.User(email=email, password_hash=hash_password(body.password))
+    session.add(user)
+    await session.commit()
+    return _token_response(request, user)
+
+
+@router.post("/auth/login", response_model=TokenOut)
+async def login(body: Credentials, request: Request, session: AsyncSession = Depends(get_session)):
+    user = await session.scalar(select(db.User).where(db.User.email == body.email.strip().lower()))
+    if user is None or not verify_password(body.password, user.password_hash):
+        raise HTTPException(401, "Incorrect email or password")
+    return _token_response(request, user)
+
+
+@router.get("/auth/me", response_model=UserOut)
+async def me(user: db.User = Depends(current_user)):
+    return user
+
+
 # ---- documents ---------------------------------------------------------
-@router.post("/documents", response_model=list[DocumentOut], status_code=201)
+def _document_out(doc: db.Document, owner_email: str | None) -> DocumentOut:
+    out = DocumentOut.model_validate(doc)
+    out.owner_email = owner_email
+    return out
+
+
+async def _own_document(session: AsyncSession, document_id: str, user: db.User) -> db.Document:
+    doc = await session.get(db.Document, document_id)
+    if doc is None or doc.owner_id != user.id:
+        raise HTTPException(404, "Document not found")
+    return doc
+
+
+@router.post("/documents", response_model=list[DocumentOut], status_code=status.HTTP_202_ACCEPTED)
 async def upload_documents(
+    request: Request,
     files: list[UploadFile],
+    background: BackgroundTasks,
+    visibility: Literal["private", "shared"] = Form("private"),
+    user: db.User = Depends(current_user),
     session: AsyncSession = Depends(get_session),
     index: VectorIndex = Depends(get_index),
     settings: Settings = Depends(get_settings),
 ):
-    created = []
+    """Accept the files and index them in the background; poll GET /documents for their status."""
+    uploads = []
     for f in files:
+        name = f.filename or "upload"
+        if PurePath(name).suffix.lower() not in SUPPORTED_EXTENSIONS:
+            raise HTTPException(415, f"'{name}' is not supported. Supported: {', '.join(sorted(SUPPORTED_EXTENSIONS))}")
         data = await f.read()
         if len(data) > settings.max_upload_mb * 1024 * 1024:
-            raise HTTPException(413, f"'{f.filename}' exceeds {settings.max_upload_mb} MB")
-        try:
-            created.append(
-                await services.ingest_file(
-                    session,
-                    index,
-                    settings,
-                    filename=f.filename or "upload",
-                    content_type=f.content_type,
-                    data=data,
-                )
-            )
-        except UnsupportedFileError as exc:
-            raise HTTPException(415, str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-    return created
+            raise HTTPException(413, f"'{name}' exceeds {settings.max_upload_mb} MB")
+        uploads.append((name, f.content_type, data))
+
+    records = await services.create_documents(
+        session, owner_id=user.id, visibility=visibility, files=[(n, c) for n, c, _ in uploads]
+    )
+    for record, (_, _, data) in zip(records, uploads, strict=True):
+        background.add_task(
+            services.process_document,
+            request.app.state.sessionmaker,
+            index,
+            settings,
+            request.app.state.ingest_semaphore,
+            document_id=record.id,
+            data=data,
+        )
+    return [_document_out(r, user.email) for r in records]
 
 
 @router.get("/documents", response_model=list[DocumentOut])
-async def list_documents(session: AsyncSession = Depends(get_session)):
-    result = await session.execute(select(db.Document).order_by(db.Document.created_at.desc()))
-    return result.scalars().all()
+async def list_documents(user: db.User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+    """The user's own documents (any status) plus documents others have shared (once ready)."""
+    rows = await session.execute(
+        select(db.Document, db.User.email)
+        .join(db.User, db.User.id == db.Document.owner_id)
+        .where(
+            or_(
+                db.Document.owner_id == user.id,
+                (db.Document.visibility == "shared") & (db.Document.status == "ready"),
+            )
+        )
+        .order_by(db.Document.created_at.desc())
+    )
+    return [_document_out(doc, email) for doc, email in rows.all()]
+
+
+@router.patch("/documents/{document_id}", response_model=DocumentOut)
+async def update_document(
+    document_id: str,
+    body: DocumentUpdate,
+    user: db.User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    index: VectorIndex = Depends(get_index),
+):
+    doc = await _own_document(session, document_id, user)
+    doc.visibility = body.visibility
+    await session.commit()
+    if doc.status == "ready":  # still-processing documents pick up the change when they finish
+        index.set_visibility(document_id, body.visibility)
+    return _document_out(doc, user.email)
 
 
 @router.delete("/documents/{document_id}", status_code=204)
 async def delete_document(
     document_id: str,
+    user: db.User = Depends(current_user),
     session: AsyncSession = Depends(get_session),
     index: VectorIndex = Depends(get_index),
 ):
-    doc = await session.get(db.Document, document_id)
-    if doc is None:
-        raise HTTPException(404, "Document not found")
+    doc = await _own_document(session, document_id, user)
     index.delete_document(document_id)
     await session.delete(doc)
     await session.commit()
 
 
 # ---- chat --------------------------------------------------------------
+async def _check_conversation(session: AsyncSession, conversation_id: str | None, user: db.User) -> None:
+    if conversation_id:
+        conversation = await session.get(db.Conversation, conversation_id)
+        if conversation is not None and conversation.user_id != user.id:
+            raise HTTPException(404, "Conversation not found")
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     body: ChatRequest,
+    user: db.User = Depends(current_user),
     session: AsyncSession = Depends(get_session),
     agent: RAGAgent = Depends(get_agent),
     settings: Settings = Depends(get_settings),
 ):
-    return await services.chat_turn(
-        session, agent, settings, question=body.question.strip(), conversation_id=body.conversation_id
-    )
+    try:
+        return await services.chat_turn(
+            session,
+            agent,
+            settings,
+            user_id=user.id,
+            question=body.question.strip(),
+            conversation_id=body.conversation_id,
+        )
+    except services.ConversationNotFound as exc:
+        raise HTTPException(404, "Conversation not found") from exc
 
 
 def _sse(event: dict) -> str:
@@ -117,19 +233,23 @@ def _sse(event: dict) -> str:
 async def chat_stream(
     body: ChatRequest,
     request: Request,
+    user: db.User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
     agent: RAGAgent = Depends(get_agent),
     settings: Settings = Depends(get_settings),
 ):
     """Server-Sent Events: ``conversation``, ``status``, ``token``, then ``done`` (or ``error``)."""
+    await _check_conversation(session, body.conversation_id, user)
 
     async def events() -> AsyncIterator[str]:
         # The session lives inside the generator: it must outlive the endpoint function.
-        async with request.app.state.sessionmaker() as session:
+        async with request.app.state.sessionmaker() as stream_session:
             try:
                 async for event in services.chat_turn_events(
-                    session,
+                    stream_session,
                     agent,
                     settings,
+                    user_id=user.id,
                     question=body.question.strip(),
                     conversation_id=body.conversation_id,
                 ):
@@ -146,17 +266,28 @@ async def chat_stream(
 
 
 @router.get("/conversations", response_model=list[ConversationOut])
-async def list_conversations(session: AsyncSession = Depends(get_session)):
+async def list_conversations(user: db.User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     result = await session.execute(
-        select(db.Conversation).order_by(db.Conversation.updated_at.desc()).limit(100)
+        select(db.Conversation)
+        .where(db.Conversation.user_id == user.id)
+        .order_by(db.Conversation.updated_at.desc())
+        .limit(100)
     )
     return result.scalars().all()
 
 
-@router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
-async def conversation_messages(conversation_id: str, session: AsyncSession = Depends(get_session)):
-    if await session.get(db.Conversation, conversation_id) is None:
+async def _own_conversation(session: AsyncSession, conversation_id: str, user: db.User) -> db.Conversation:
+    conversation = await session.get(db.Conversation, conversation_id)
+    if conversation is None or conversation.user_id != user.id:
         raise HTTPException(404, "Conversation not found")
+    return conversation
+
+
+@router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
+async def conversation_messages(
+    conversation_id: str, user: db.User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
+    await _own_conversation(session, conversation_id, user)
     result = await session.execute(
         select(db.Message)
         .where(db.Message.conversation_id == conversation_id)
@@ -166,9 +297,9 @@ async def conversation_messages(conversation_id: str, session: AsyncSession = De
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
-async def delete_conversation(conversation_id: str, session: AsyncSession = Depends(get_session)):
-    conversation = await session.get(db.Conversation, conversation_id)
-    if conversation is None:
-        raise HTTPException(404, "Conversation not found")
+async def delete_conversation(
+    conversation_id: str, user: db.User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
+    conversation = await _own_conversation(session, conversation_id, user)
     await session.delete(conversation)
     await session.commit()

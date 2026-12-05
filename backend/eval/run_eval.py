@@ -2,6 +2,7 @@
 
 Runs every question in a JSONL dataset through the LangGraph agent and records:
   * retrieval hit rate   - did a passage from an expected source survive grading?
+  * source recall        - share of the expected sources that survived (matters for multi-document questions)
   * citation precision   - share of cited passages that come from an expected source
   * keyword recall       - share of must-include facts present in the answer
   * abstention accuracy  - out-of-scope questions answered with "not found" and no citations
@@ -12,6 +13,11 @@ Results go to eval/results/<label>.json so prompt / retrieval changes can be com
 
     python -m eval.run_eval --label baseline
     python -m eval.run_eval --label k4 --k 4 --compare baseline
+    python -m eval.run_eval --label dense --retrieval-mode dense --compare baseline
+    python -m eval.run_eval --label reranked --rerank bedrock --compare baseline
+
+Dataset items may carry "history" (prior turns) to test follow-up questions, and a "category";
+the summary is also broken down per category.
 
 When Langfuse is configured, each question is traced and the scores are attached to its trace.
 """
@@ -28,10 +34,11 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.config import Settings, get_settings
 from app.observability import build_run_config, configure_langfuse, flush_langfuse, summarize_usage
-from app.rag.graph import NO_ANSWER, RAGAgent
+from app.rag.graph import NO_ANSWER, RAGAgent, history_to_messages
 from app.rag.llm import get_chat_model, get_embeddings, get_grader_model
 from app.rag.loader import chunk_pages, extract_pages
 from app.rag.prompts import JUDGE_SYSTEM, PROMPT_VERSION
+from app.rag.rerank import get_reranker
 from app.rag.vectorstore import VectorIndex
 
 ROOT = Path(__file__).resolve().parent
@@ -41,6 +48,7 @@ RESULTS_DIR = ROOT / "results"
 
 METRICS = [
     "retrieval_hit_rate",
+    "source_recall",
     "citation_precision",
     "keyword_recall",
     "abstention_accuracy",
@@ -53,8 +61,13 @@ METRICS = [
 ]
 
 
-def load_dataset(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+def load_dataset(path: Path, include_unreviewed: bool = False) -> list[dict]:
+    """Load items; generated drafts ("reviewed": false) are skipped until a human has checked them."""
+    items = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    kept = [i for i in items if include_unreviewed or i.get("reviewed", True)]
+    if len(kept) < len(items):
+        print(f"Skipping {len(items) - len(kept)} unreviewed item(s); use --include-unreviewed to run them.")
+    return kept
 
 
 async def ingest_folder(index: VectorIndex, settings: Settings, folder: Path) -> int:
@@ -119,6 +132,10 @@ async def evaluate(args: argparse.Namespace) -> dict:
         overrides["retrieval_k"] = args.k
     if args.chunk_size:
         overrides["chunk_size"] = args.chunk_size
+    if args.retrieval_mode:
+        overrides["retrieval_mode"] = args.retrieval_mode
+    if args.rerank:
+        overrides["rerank_provider"] = args.rerank
     if args.qdrant_url:
         overrides["qdrant_url"] = args.qdrant_url
     else:
@@ -139,9 +156,11 @@ async def evaluate(args: argparse.Namespace) -> dict:
         grader,
         k=settings.retrieval_k,
         max_rewrites=settings.max_query_rewrites,
+        reranker=get_reranker(settings),
+        rerank_candidates=settings.rerank_candidates,
     )
 
-    items = load_dataset(Path(args.dataset))
+    items = load_dataset(Path(args.dataset), args.include_unreviewed)
     rows = []
     for item in items:
         config, usage_cb = build_run_config(
@@ -151,7 +170,8 @@ async def evaluate(args: argparse.Namespace) -> dict:
             metadata={"eval_item": item["id"], "retrieval_k": settings.retrieval_k},
         )
         started = time.perf_counter()
-        result = await agent.ainvoke(item["question"], config=config)
+        history = history_to_messages([tuple(turn) for turn in item.get("history", [])])
+        result = await agent.ainvoke(item["question"], history, config=config)
         latency_ms = int((time.perf_counter() - started) * 1000)
         usage = summarize_usage(usage_cb, settings)
 
@@ -163,6 +183,7 @@ async def evaluate(args: argparse.Namespace) -> dict:
 
         row = {
             "id": item["id"],
+            "category": item.get("category", "uncategorized"),
             "question": item["question"],
             "answer": answer,
             "cited_sources": cited_sources,
@@ -171,6 +192,7 @@ async def evaluate(args: argparse.Namespace) -> dict:
         }
         if expected:
             row["retrieval_hit"] = float(bool(expected & kept_sources))
+            row["source_recall"] = len(expected & kept_sources) / len(expected)
             row["citation_precision"] = (
                 sum(s in expected for s in cited_sources) / len(cited_sources) if cited_sources else 0.0
             )
@@ -188,12 +210,12 @@ async def evaluate(args: argparse.Namespace) -> dict:
 
         handler = next((cb for cb in config["callbacks"] if cb is not usage_cb), None)
         score_langfuse(handler, {k: row.get(k) for k in (
-            "retrieval_hit", "citation_precision", "keyword_recall", "abstained",
+            "retrieval_hit", "source_recall", "citation_precision", "keyword_recall", "abstained",
             "judge_faithfulness", "judge_correctness",
         )})
         rows.append(row)
         print(
-            f"  {item['id']:<20} {latency_ms:>6} ms  "
+            f"  {item['id']:<24} {latency_ms:>6} ms  "
             f"faith={row['judge_faithfulness']} correct={row['judge_correctness']}"
         )
 
@@ -209,8 +231,14 @@ async def evaluate(args: argparse.Namespace) -> dict:
             "chunk_size": settings.chunk_size,
             "chunk_overlap": settings.chunk_overlap,
             "max_query_rewrites": settings.max_query_rewrites,
+            "retrieval_mode": index.retrieval_mode.value,
+            "rerank_provider": settings.rerank_provider,
         },
         "summary": summary,
+        "by_category": {
+            cat: summarize([r for r in rows if r["category"] == cat])
+            for cat in sorted({r["category"] for r in rows})
+        },
         "results": rows,
     }
     RESULTS_DIR.mkdir(exist_ok=True)
@@ -231,6 +259,7 @@ def summarize(rows: list[dict]) -> dict:
     return {
         "n": len(rows),
         "retrieval_hit_rate": _mean(r.get("retrieval_hit") for r in rows),
+        "source_recall": _mean(r.get("source_recall") for r in rows),
         "citation_precision": _mean(r.get("citation_precision") for r in rows),
         "keyword_recall": _mean(r.get("keyword_recall") for r in rows),
         "abstention_accuracy": _mean(r.get("abstained") for r in rows),
@@ -244,15 +273,26 @@ def summarize(rows: list[dict]) -> dict:
 
 
 def print_summary(report: dict, baseline: dict | None = None) -> None:
-    print(f"\n{'metric':<22}{report['label']:>14}" + (f"{baseline['label']:>14}{'delta':>12}" if baseline else ""))
+    w = max(14, len(report["label"]) + 2, len(baseline["label"]) + 2 if baseline else 0)
+    header = f"\n{'metric':<22}{report['label']:>{w}}"
+    if baseline:
+        header += f"{baseline['label']:>{w}}{'delta':>12}"
+    print(header)
     for metric in METRICS:
         value = report["summary"].get(metric)
-        line = f"{metric:<22}{_fmt(value):>14}"
+        line = f"{metric:<22}{_fmt(value):>{w}}"
         if baseline:
             base = baseline["summary"].get(metric)
             delta = value - base if value is not None and base is not None else None
-            line += f"{_fmt(base):>14}{_fmt(delta, signed=True):>12}"
+            line += f"{_fmt(base):>{w}}{_fmt(delta, signed=True):>12}"
         print(line)
+
+    by_category = report.get("by_category") or {}
+    if by_category:
+        cols = ["n", "retrieval_hit_rate", "keyword_recall", "abstention_accuracy", "judge_correctness"]
+        print(f"\n{'category':<14}" + "".join(f"{c:>21}" for c in cols))
+        for cat, summary in by_category.items():
+            print(f"{cat:<14}" + "".join(f"{_fmt(summary.get(c)):>21}" for c in cols))
 
 
 def _fmt(value, signed: bool = False) -> str:
@@ -268,9 +308,12 @@ def main() -> None:
     parser.add_argument("--docs", default=str(DEFAULT_DOCS), help="folder of documents to index")
     parser.add_argument("--k", type=int, help="override retrieval_k")
     parser.add_argument("--chunk-size", type=int, help="override chunk_size")
+    parser.add_argument("--retrieval-mode", choices=["hybrid", "dense"], help="override retrieval_mode")
+    parser.add_argument("--rerank", choices=["none", "bedrock", "lexical"], help="override rerank_provider")
     parser.add_argument("--qdrant-url", help="use an existing Qdrant instead of an in-memory one")
     parser.add_argument("--skip-ingest", action="store_true", help="don't index --docs (use with --qdrant-url)")
     parser.add_argument("--compare", help="label of a previous run to compare against")
+    parser.add_argument("--include-unreviewed", action="store_true", help="also run generated, unreviewed items")
     args = parser.parse_args()
 
     report = asyncio.run(evaluate(args))
