@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -63,6 +64,33 @@ class DocumentOut(BaseModel):
     id: str
     filename: str
     content_type: str | None
+    owner_id: str
+    owner_email: str | None = None
+    visibility: Literal["private", "shared"]
+    status: Literal["processing", "ready", "failed"]
+    error: str | None = None
     num_pages: int
     num_chunks: int
     created_at: datetime
+
+
+class DocumentUpdate(BaseModel):
+    visibility: Literal["private", "shared"]
+
+
+class Credentials(BaseModel):
+    email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: str = Field(min_length=8, max_length=200)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    email: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api.js";
-import Sidebar from "./components/Sidebar.jsx";
+import { api, auth } from "./api.js";
+import AuthScreen from "./components/AuthScreen.jsx";
 import ChatMessage from "./components/ChatMessage.jsx";
+import Sidebar from "./components/Sidebar.jsx";
 
 const SUGGESTIONS = [
   "How many PTO days can I carry over?",
@@ -10,6 +11,40 @@ const SUGGESTIONS = [
 ];
 
 export default function App() {
+  const [user, setUser] = useState(null);
+  const [checking, setChecking] = useState(Boolean(auth.token()));
+
+  const signOut = useCallback(() => {
+    auth.clear();
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    auth.onUnauthorized(signOut);
+    if (!auth.token()) return;
+    api
+      .me()
+      .then(setUser)
+      .catch(signOut)
+      .finally(() => setChecking(false));
+  }, [signOut]);
+
+  if (checking) return <div className="auth muted">Loading…</div>;
+  if (!user) {
+    return (
+      <AuthScreen
+        onSignedIn={(token, signedIn) => {
+          auth.save(token);
+          setUser(signedIn);
+        }}
+      />
+    );
+  }
+  // key: a different user gets a fresh workspace with no leftover state.
+  return <Workspace key={user.id} user={user} onSignOut={signOut} />;
+}
+
+function Workspace({ user, onSignOut }) {
   const [conversations, setConversations] = useState([]);
   const [documents, setDocuments] = useState([]);
   const [activeId, setActiveId] = useState(null);
@@ -34,6 +69,20 @@ export default function App() {
     refresh();
   }, [refresh]);
 
+  // Uploads are indexed in the background: poll until none is still processing.
+  const processing = documents.some((d) => d.status === "processing");
+  useEffect(() => {
+    if (!processing) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        setDocuments(await api.listDocuments());
+      } catch {
+        /* keep polling */
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [processing]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, busy]);
@@ -55,7 +104,11 @@ export default function App() {
   }
 
   async function deleteConversation(id) {
-    await api.deleteConversation(id);
+    try {
+      await api.deleteConversation(id);
+    } catch (e) {
+      setError(e.message);
+    }
     if (id === activeId) newConversation();
     refresh();
   }
@@ -125,24 +178,32 @@ export default function App() {
     abortRef.current?.abort();
   }
 
-  async function upload(files) {
+  async function upload(files, visibility) {
     setError("");
     try {
-      await api.uploadDocuments(files);
+      await api.uploadDocuments(files, visibility);
       refresh();
     } catch (e) {
       setError(`Upload failed: ${e.message}`);
     }
   }
 
-  async function removeDocument(id) {
-    await api.deleteDocument(id);
+  async function documentAction(action) {
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      setError(e.message);
+    }
     refresh();
   }
+
+  const readyCount = documents.filter((d) => d.status === "ready").length;
 
   return (
     <div className="layout">
       <Sidebar
+        user={user}
         conversations={conversations}
         documents={documents}
         activeId={activeId}
@@ -150,7 +211,9 @@ export default function App() {
         onNew={newConversation}
         onDeleteConversation={deleteConversation}
         onUpload={upload}
-        onDeleteDocument={removeDocument}
+        onDeleteDocument={(id) => documentAction(() => api.deleteDocument(id))}
+        onSetVisibility={(id, v) => documentAction(() => api.setVisibility(id, v))}
+        onSignOut={onSignOut}
       />
       <main className="chat">
         <header className="chat-header">
@@ -162,9 +225,9 @@ export default function App() {
           {messages.length === 0 && (
             <div className="empty">
               <p>
-                {documents.length === 0
+                {readyCount === 0
                   ? "Upload PDF, DOCX, Markdown or text files in the sidebar, then ask a question."
-                  : `Ask anything about your ${documents.length} indexed document(s).`}
+                  : `Ask anything about the ${readyCount} document(s) you can access.`}
               </p>
               <div className="suggestions">
                 {SUGGESTIONS.map((s) => (

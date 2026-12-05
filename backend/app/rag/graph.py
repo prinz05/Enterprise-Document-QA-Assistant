@@ -1,12 +1,13 @@
 """Multi-step RAG agent built with LangGraph.
 
-    contextualize -> retrieve -> grade --(relevant)--> generate -> END
-                        ^          |
-                        |    (nothing relevant, rewrites left)
-                        +-- rewrite
+    contextualize -> retrieve -> [rerank] -> grade --(relevant)--> generate -> END
+                        ^                      |
+                        |        (nothing relevant, rewrites left)
+                        +------- rewrite <-----+
 
 * contextualize: turns a follow-up into a standalone query using chat history.
-* retrieve:      vector search on Qdrant.
+* retrieve:      hybrid (vector + keyword) search on Qdrant, limited to documents the user may see.
+* rerank:        optional; re-orders a larger candidate set and keeps the best k.
 * grade:         LLM keeps only passages that help answer the question.
 * rewrite:       if nothing relevant came back, reformulate the query and retry.
 * generate:      answers from the kept passages with numbered citations.
@@ -22,6 +23,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langgraph.graph import END, START, StateGraph
 
 from app.rag import prompts
+from app.rag.rerank import Reranker
 from app.rag.vectorstore import VectorIndex
 
 NO_ANSWER = (
@@ -33,6 +35,7 @@ NO_ANSWER = (
 class RAGState(TypedDict, total=False):
     question: str
     history: list[BaseMessage]
+    user_id: str | None  # restricts retrieval to the user's own and shared documents
     query: str
     documents: list[Document]
     relevant: list[Document]
@@ -88,12 +91,16 @@ class RAGAgent:
         *,
         k: int = 6,
         max_rewrites: int = 1,
+        reranker: Reranker | None = None,
+        rerank_candidates: int = 20,
     ):
         self.index = index
         self.llm = llm
         self.grader = grader
         self.k = k
         self.max_rewrites = max_rewrites
+        self.reranker = reranker
+        self.rerank_candidates = max(rerank_candidates, k)
         self.graph = self._build()
 
     # ---- nodes ---------------------------------------------------------
@@ -113,7 +120,12 @@ class RAGAgent:
         return {"query": _text(msg) or state["question"], "rewrites": 0}
 
     async def retrieve(self, state: RAGState) -> RAGState:
-        docs = await self.index.search(state["query"], k=self.k)
+        k = self.rerank_candidates if self.reranker else self.k
+        docs = await self.index.search(state["query"], k=k, user_id=state.get("user_id"))
+        return {"documents": docs}
+
+    async def rerank(self, state: RAGState) -> RAGState:
+        docs = await self.reranker.rerank(state["query"], state.get("documents") or [], self.k)
         return {"documents": docs}
 
     async def grade(self, state: RAGState) -> RAGState:
@@ -180,25 +192,38 @@ class RAGAgent:
         g.add_node("generate", self.generate)
         g.add_edge(START, "contextualize")
         g.add_edge("contextualize", "retrieve")
-        g.add_edge("retrieve", "grade")
+        if self.reranker:
+            g.add_node("rerank", self.rerank)
+            g.add_edge("retrieve", "rerank")
+            g.add_edge("rerank", "grade")
+        else:
+            g.add_edge("retrieve", "grade")
         g.add_conditional_edges("grade", self.route_after_grade, {"generate": "generate", "rewrite": "rewrite"})
         g.add_edge("rewrite", "retrieve")
         g.add_edge("generate", END)
         return g.compile()
 
     async def ainvoke(
-        self, question: str, history: list[BaseMessage] | None = None, config: dict | None = None
+        self,
+        question: str,
+        history: list[BaseMessage] | None = None,
+        config: dict | None = None,
+        user_id: str | None = None,
     ) -> RAGState:
-        return await self.graph.ainvoke({"question": question, "history": history or []}, config=config)
+        state = {"question": question, "history": history or [], "user_id": user_id}
+        return await self.graph.ainvoke(state, config=config)
 
 
     def astream_events(
-        self, question: str, history: list[BaseMessage] | None = None, config: dict | None = None
+        self,
+        question: str,
+        history: list[BaseMessage] | None = None,
+        config: dict | None = None,
+        user_id: str | None = None,
     ) -> AsyncIterator[dict]:
         """Stream LangGraph events: node starts, LLM token chunks and the final state."""
-        return self.graph.astream_events(
-            {"question": question, "history": history or []}, config=config, version="v2"
-        )
+        state = {"question": question, "history": history or [], "user_id": user_id}
+        return self.graph.astream_events(state, config=config, version="v2")
 
 def history_to_messages(rows: list[tuple[str, str]]) -> list[BaseMessage]:
     return [HumanMessage(c) if role == "user" else AIMessage(c) for role, c in rows]

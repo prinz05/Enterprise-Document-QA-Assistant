@@ -47,6 +47,7 @@ def chunk_pages(
     source: str,
     chunk_size: int,
     chunk_overlap: int,
+    extra_metadata: dict | None = None,
 ) -> list[Document]:
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=chunk_size,
@@ -66,6 +67,7 @@ def chunk_pages(
                         "source": source,
                         "page": page.page,
                         "chunk_index": len(chunks),
+                        **(extra_metadata or {}),
                     },
                 )
             )

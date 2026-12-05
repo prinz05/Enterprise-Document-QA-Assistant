@@ -1,6 +1,47 @@
 import { useRef, useState } from "react";
 
+function DocumentItem({ doc, isOwner, onDelete, onSetVisibility }) {
+  const shared = doc.visibility === "shared";
+  return (
+    <li className="doc-item">
+      <div className="doc-main">
+        <span className="doc" title={doc.filename}>
+          {doc.filename}
+        </span>
+        <span className="doc-meta muted">
+          {doc.status === "processing" && <span className="badge processing">Indexing…</span>}
+          {doc.status === "failed" && (
+            <span className="badge failed" title={doc.error || "Indexing failed"}>
+              Failed
+            </span>
+          )}
+          {doc.status === "ready" && <>{doc.num_chunks} chunks · </>}
+          {isOwner ? (shared ? "shared" : "private") : `shared by ${doc.owner_email}`}
+        </span>
+        {doc.status === "failed" && doc.error && <span className="doc-error">{doc.error}</span>}
+      </div>
+      {isOwner && (
+        <div className="doc-actions">
+          {doc.status !== "failed" && (
+            <button
+              className="tiny"
+              onClick={() => onSetVisibility(doc.id, shared ? "private" : "shared")}
+              title={shared ? "Make private: only you can search it" : "Share: everyone signed in can search it"}
+            >
+              {shared ? "Unshare" : "Share"}
+            </button>
+          )}
+          <button className="icon" onClick={() => onDelete(doc.id)} aria-label={`Delete ${doc.filename}`}>
+            ×
+          </button>
+        </div>
+      )}
+    </li>
+  );
+}
+
 export default function Sidebar({
+  user,
   conversations,
   documents,
   activeId,
@@ -9,21 +50,36 @@ export default function Sidebar({
   onDeleteConversation,
   onUpload,
   onDeleteDocument,
+  onSetVisibility,
+  onSignOut,
 }) {
   const fileRef = useRef(null);
   const [uploading, setUploading] = useState(false);
+  const [shareUploads, setShareUploads] = useState(false);
 
   async function handleFiles(e) {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
     setUploading(true);
-    await onUpload(files);
+    await onUpload(files, shareUploads ? "shared" : "private");
     setUploading(false);
     e.target.value = "";
   }
 
+  const mine = documents.filter((d) => d.owner_id === user.id);
+  const others = documents.filter((d) => d.owner_id !== user.id);
+
   return (
     <aside className="sidebar">
+      <div className="account">
+        <span className="muted" title={user.email}>
+          {user.email}
+        </span>
+        <button className="link" onClick={onSignOut}>
+          Sign out
+        </button>
+      </div>
+
       <button className="primary" onClick={onNew}>
         + New chat
       </button>
@@ -43,7 +99,7 @@ export default function Sidebar({
         ))}
       </ul>
 
-      <h2>Documents</h2>
+      <h2>My documents</h2>
       <input
         ref={fileRef}
         type="file"
@@ -53,22 +109,35 @@ export default function Sidebar({
         onChange={handleFiles}
       />
       <button onClick={() => fileRef.current?.click()} disabled={uploading}>
-        {uploading ? "Indexing…" : "Upload documents"}
+        {uploading ? "Uploading…" : "Upload documents"}
       </button>
+      <label className="checkbox">
+        <input type="checkbox" checked={shareUploads} onChange={(e) => setShareUploads(e.target.checked)} />
+        Share uploads with everyone
+      </label>
       <ul className="list">
-        {documents.length === 0 && <li className="muted">No documents indexed</li>}
-        {documents.map((d) => (
-          <li key={d.id}>
-            <span className="doc" title={d.filename}>
-              {d.filename}
-              <small className="muted"> · {d.num_chunks} chunks</small>
-            </span>
-            <button className="icon" onClick={() => onDeleteDocument(d.id)} aria-label="Delete document">
-              ×
-            </button>
-          </li>
+        {mine.length === 0 && <li className="muted">No documents yet</li>}
+        {mine.map((d) => (
+          <DocumentItem
+            key={d.id}
+            doc={d}
+            isOwner
+            onDelete={onDeleteDocument}
+            onSetVisibility={onSetVisibility}
+          />
         ))}
       </ul>
+
+      {others.length > 0 && (
+        <>
+          <h2>Shared with me</h2>
+          <ul className="list">
+            {others.map((d) => (
+              <DocumentItem key={d.id} doc={d} isOwner={false} />
+            ))}
+          </ul>
+        </>
+      )}
     </aside>
   );
 }

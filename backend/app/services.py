@@ -1,12 +1,14 @@
 """Application services: document ingestion and the chat turn."""
 
+import asyncio
+import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import db
 from app.config import Settings
@@ -16,48 +18,107 @@ from app.rag.loader import chunk_pages, extract_pages
 from app.rag.prompts import PROMPT_VERSION
 from app.rag.vectorstore import VectorIndex
 
+logger = logging.getLogger(__name__)
+
 
 def _now() -> datetime:
     return datetime.now(UTC)
 
 
-async def ingest_file(
+INTERRUPTED_ERROR = "The server restarted while this file was processing. Please upload it again."
+
+
+class ConversationNotFound(Exception):
+    pass
+
+
+async def create_documents(
     session: AsyncSession,
+    *,
+    owner_id: str,
+    visibility: str,
+    files: list[tuple[str, str | None]],
+) -> list[db.Document]:
+    """Register uploads as "processing"; the heavy work happens in process_document."""
+    records = [
+        db.Document(owner_id=owner_id, filename=name, content_type=ctype, visibility=visibility, status="processing")
+        for name, ctype in files
+    ]
+    session.add_all(records)
+    await session.commit()
+    return records
+
+
+async def process_document(
+    sessionmaker: async_sessionmaker,
     index: VectorIndex,
     settings: Settings,
+    semaphore: asyncio.Semaphore,
     *,
-    filename: str,
-    content_type: str | None,
+    document_id: str,
     data: bytes,
-) -> db.Document:
-    pages = extract_pages(filename, data)
-    document_id = str(uuid.uuid4())
-    chunks = chunk_pages(
-        pages,
-        document_id=document_id,
-        source=filename,
-        chunk_size=settings.chunk_size,
-        chunk_overlap=settings.chunk_overlap,
-    )
-    if not chunks:
-        raise ValueError(f"No extractable text found in '{filename}'.")
-    await index.add_documents(chunks)
-    record = db.Document(
-        id=document_id,
-        filename=filename,
-        content_type=content_type,
-        num_pages=len(pages),
-        num_chunks=len(chunks),
-    )
-    session.add(record)
-    await session.commit()
-    return record
+) -> None:
+    """Background task: parse, chunk, embed and index one uploaded file, then record the outcome."""
+    async with semaphore, sessionmaker() as session:
+        record = await session.get(db.Document, document_id)
+        if record is None:  # deleted before processing started
+            return
+        filename, indexed_visibility = record.filename, record.visibility
+        try:
+            # Parsing large PDFs is CPU-bound: keep it off the event loop.
+            pages = await asyncio.to_thread(extract_pages, filename, data)
+            chunks = chunk_pages(
+                pages,
+                document_id=document_id,
+                source=filename,
+                chunk_size=settings.chunk_size,
+                chunk_overlap=settings.chunk_overlap,
+                extra_metadata={"owner_id": record.owner_id, "visibility": indexed_visibility},
+            )
+            if not chunks:
+                raise ValueError("No extractable text found in this file.")
+            await index.add_documents(chunks)
+            error = None
+        except ValueError as exc:  # unreadable or unsupported content: show the reason to the user
+            error = str(exc)
+        except Exception:
+            logger.exception("Indexing document %s failed", document_id)
+            error = "Indexing failed. Please try again."
+
+        # Re-read: the document may have been deleted or re-shared while it was being indexed.
+        session.expire_all()
+        current = await session.get(db.Document, document_id)
+        if current is None or error:
+            index.delete_document(document_id)  # remove any partially written chunks
+        if current is None:
+            return
+        if error:
+            current.status, current.error = "failed", error
+        else:
+            if current.visibility != indexed_visibility:
+                index.set_visibility(document_id, current.visibility)
+            current.status = "ready"
+            current.num_pages = len(pages)
+            current.num_chunks = len(chunks)
+        await session.commit()
+
+
+async def fail_interrupted_documents(sessionmaker: async_sessionmaker) -> None:
+    """On startup, uploads left "processing" by a restart can never finish: mark them failed."""
+    async with sessionmaker() as session:
+        await session.execute(
+            update(db.Document)
+            .where(db.Document.status == "processing")
+            .values(status="failed", error=INTERRUPTED_ERROR)
+        )
+        await session.commit()
 
 
 # Graph nodes reported to the client as progress updates while a turn runs.
 STATUS_NODES = {
     "contextualize": "Understanding the question",
     "retrieve": "Searching documents",
+    "rerank": "Ranking the best passages",
     "grade": "Checking relevance",
     "rewrite": "Rephrasing the search",
     "generate": "Writing the answer",
@@ -77,6 +138,7 @@ async def chat_turn_events(
     agent: RAGAgent,
     settings: Settings,
     *,
+    user_id: str,
     question: str,
     conversation_id: str | None,
 ) -> AsyncIterator[dict]:
@@ -88,8 +150,12 @@ async def chat_turn_events(
     """
     asked_at = _now()
     conversation = await session.get(db.Conversation, conversation_id) if conversation_id else None
+    if conversation is not None and conversation.user_id != user_id:
+        raise ConversationNotFound(conversation_id)
     if conversation is None:
-        conversation = db.Conversation(id=conversation_id or str(uuid.uuid4()), title=question[:80])
+        conversation = db.Conversation(
+            id=conversation_id or str(uuid.uuid4()), user_id=user_id, title=question[:80]
+        )
         session.add(conversation)
         await session.flush()
     yield {"type": "conversation", "conversation_id": conversation.id}
@@ -112,7 +178,7 @@ async def chat_turn_events(
     )
     started = time.perf_counter()
     result: dict | None = None
-    async for event in agent.astream_events(question, history, config=config):
+    async for event in agent.astream_events(question, history, config=config, user_id=user_id):
         kind = event["event"]
         node = event.get("metadata", {}).get("langgraph_node")
         if kind == "on_chain_start" and event["name"] in STATUS_NODES and node == event["name"]:
@@ -162,12 +228,13 @@ async def chat_turn(
     agent: RAGAgent,
     settings: Settings,
     *,
+    user_id: str,
     question: str,
     conversation_id: str | None,
 ) -> dict:
     """Non-streaming chat turn: runs the same event pipeline and returns the final result."""
     async for event in chat_turn_events(
-        session, agent, settings, question=question, conversation_id=conversation_id
+        session, agent, settings, user_id=user_id, question=question, conversation_id=conversation_id
     ):
         if event["type"] == "done":
             return {k: v for k, v in event.items() if k != "type"}
