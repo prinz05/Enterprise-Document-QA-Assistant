@@ -297,9 +297,14 @@ All settings are environment variables; see [`.env.example`](.env.example). Key 
 | Variable | Default | Purpose |
 |---|---|---|
 | `LLM_PROVIDER` | `bedrock` | `bedrock` or `fake` (offline) |
+| `AWS_REGION` | `us-east-1` | Bedrock region |
 | `BEDROCK_CHAT_MODEL_ID` | `us.anthropic.claude-opus-5-5` | Answering model |
 | `BEDROCK_GRADER_MODEL_ID` | chat model | Grading / rewriting / judging model |
 | `BEDROCK_EMBEDDING_MODEL_ID` | `amazon.titan-embed-text-v2:0` | Embedding model |
+| `EMBEDDING_DIM` | `1024` | Embedding size; must match the embedding model |
+| `QDRANT_URL` | `http://localhost:6333` | Qdrant server |
+| `QDRANT_COLLECTION` | `enterprise_docs` | Qdrant collection for document chunks |
+| `DATABASE_URL` | `postgresql+asyncpg://rag:rag@localhost:5432/rag` | PostgreSQL connection (async driver) |
 | `JWT_SECRET` | random per start | Signs login tokens; set a long random value in production |
 | `ALLOW_REGISTRATION` | `true` | Allow new accounts to sign up |
 | `RETRIEVAL_MODE` | `hybrid` | `hybrid` (vector + keyword) or `dense` |
