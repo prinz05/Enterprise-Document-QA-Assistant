@@ -70,6 +70,14 @@ def test_chat_returns_cited_answer_and_persists_history(client):
     assert client.get(f"/api/conversations/{conv_id}/messages").status_code == 404
 
 
+def test_offline_answer_quotes_the_matching_source(client):
+    upload_samples(client)
+    body = client.post("/api/chat", json={"question": "What is the minimum password length?"}).json()
+    assert "14 characters" in body["answer"]
+    assert body["citations"][0]["source"] == "it_security_policy.md"
+    assert body["rewritten_query"] is None
+
+
 def test_chat_without_documents_abstains(client):
     body = client.post("/api/chat", json={"question": "What is the stock ticker?"}).json()
     assert body["answer"] == NO_ANSWER

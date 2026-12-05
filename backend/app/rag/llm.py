@@ -1,22 +1,75 @@
 """Factories for chat models and embeddings (AWS Bedrock, or offline fakes)."""
 
+import hashlib
+import math
 import re
 from typing import Any
 
-from langchain_core.embeddings import DeterministicFakeEmbedding, Embeddings
+from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.chat_models import SimpleChatModel
 from langchain_core.messages import BaseMessage
 
 from app.config import Settings
 
+# ---- offline mode ------------------------------------------------------
+# Lightweight lexical stand-ins so the whole pipeline (and the UI) can run without
+# AWS: retrieval and answers are keyword-based, not semantic. Never use for real results.
+
+_WORD = re.compile(r"[a-z0-9]+")
+_STOPWORDS = set(
+    "a an and are as at be by can do does for from get got has have how i if in is it its "
+    "me my of on or our should so that the their this to was we what when where which who "
+    "why will with you your am".split()
+)
+_PASSAGE = re.compile(r"^\[(\d+)\] \([^\n]*\)\n(.*?)(?=^\[\d+\] \(|\Z)", re.MULTILINE | re.DOTALL)
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def _tokens(text: str) -> list[str]:
+    words = []
+    for w in _WORD.findall(text.lower()):
+        if w in _STOPWORDS:
+            continue
+        if len(w) > 3 and w.endswith("s"):
+            w = w[:-1]
+        words.append(w)
+    return words
+
+
+def _overlap(question: str, text: str) -> float:
+    q = set(_tokens(question))
+    return len(q & set(_tokens(text))) / len(q) if q else 0.0
+
+
+class HashingEmbeddings(Embeddings):
+    """Bag-of-words hashed into a fixed-size, L2-normalised vector."""
+
+    def __init__(self, size: int):
+        self.size = size
+
+    def _embed(self, text: str) -> list[float]:
+        vec = [0.0] * self.size
+        for w in _tokens(text):
+            vec[int(hashlib.md5(w.encode()).hexdigest(), 16) % self.size] += 1.0
+        norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+        return [v / norm for v in vec]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._embed(t) for t in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._embed(text)
+
 
 class OfflineChatModel(SimpleChatModel):
-    """Deterministic stand-in for Bedrock used in tests and offline development.
+    """Deterministic stand-in for Bedrock used in tests and offline demos.
 
     It recognises the task markers used in prompts.py so that every node of the
-    LangGraph workflow gets a well-formed response.
+    LangGraph workflow gets a well-formed response, using simple keyword overlap.
     """
+
+    relevance_threshold: float = 0.3
 
     @property
     def _llm_type(self) -> str:
@@ -25,18 +78,33 @@ class OfflineChatModel(SimpleChatModel):
     def _call(self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any) -> str:
         system = str(messages[0].content) if messages else ""
         last = str(messages[-1].content) if messages else ""
-        if "TASK: RELEVANCE" in system:
-            numbers = re.findall(r"^\[(\d+)\]", last, flags=re.MULTILINE)
-            return ", ".join(numbers) if numbers else "NONE"
+        # The current question is the last "Question:" line (earlier ones may sit in history).
+        questions = re.findall(r"Question:\s*(.+)", last)
+        question = questions[-1].strip() if questions else last
+        # In the answer prompt the question follows the passages; keep it out of the last passage.
+        passage_text = re.sub(r"\n+Question:.*\Z", "", last, flags=re.DOTALL)
+        passages = [(int(n), body) for n, body in _PASSAGE.findall(passage_text)]
+
         if "TASK: REWRITE" in system or "TASK: CONTEXTUALIZE" in system:
-            match = re.search(r"Question:\s*(.+)", last)
-            return match.group(1).strip() if match else last
+            return question
         if "TASK: JUDGE" in system:
             return '{"faithfulness": 5, "correctness": 5, "reason": "offline judge"}'
-        first_source = re.search(r"^\[(\d+)\][^\n]*\n(.+)", last, flags=re.MULTILINE)
-        if first_source:
-            return f"{first_source.group(2).strip()[:300]} [{first_source.group(1)}]"
-        return "I could not find this in the provided documents."
+        if "TASK: RELEVANCE" in system:
+            keep = [str(n) for n, body in passages if _overlap(question, body) >= self.relevance_threshold]
+            return ", ".join(keep) if keep else "NONE"
+
+        best, best_score = None, 0.0
+        for n, body in passages:
+            for sentence in _SENTENCE_SPLIT.split(body):
+                sentence = sentence.strip()
+                if not sentence or sentence.startswith("#"):
+                    continue
+                score = _overlap(question, sentence)
+                if score > best_score:
+                    best, best_score = (n, sentence), score
+        if best is None:
+            return "I could not find this in the provided documents."
+        return f"{best[1]} [{best[0]}]"
 
 
 def get_chat_model(settings: Settings, model_id: str | None = None) -> BaseChatModel:
@@ -58,7 +126,7 @@ def get_grader_model(settings: Settings) -> BaseChatModel:
 
 def get_embeddings(settings: Settings) -> Embeddings:
     if settings.llm_provider == "fake":
-        return DeterministicFakeEmbedding(size=settings.embedding_dim)
+        return HashingEmbeddings(size=settings.embedding_dim)
 
     from langchain_aws import BedrockEmbeddings
 
