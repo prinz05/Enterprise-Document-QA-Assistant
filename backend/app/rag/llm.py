@@ -1,6 +1,5 @@
 """Factories for chat models and embeddings (AWS Bedrock, or offline fakes)."""
 
-import hashlib
 import math
 import re
 from collections.abc import Iterator
@@ -13,36 +12,17 @@ from langchain_core.messages import AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 
 from app.config import Settings
+from app.rag.text import overlap as _overlap
+from app.rag.text import stable_hash
+from app.rag.text import tokens as _tokens
 
 # ---- offline mode ------------------------------------------------------
 # Lightweight lexical stand-ins so the whole pipeline (and the UI) can run without
 # AWS: retrieval and answers are keyword-based, not semantic. Never use for real results.
 
-_WORD = re.compile(r"[a-z0-9]+")
-_STOPWORDS = set(
-    "a an and are as at be by can do does for from get got has have how i if in is it its "
-    "me my of on or our should so that the their this to was we what when where which who "
-    "why will with you your am".split()
-)
 _PASSAGE = re.compile(r"^\[(\d+)\] \([^\n]*\)\n(.*?)(?=^\[\d+\] \(|\Z)", re.MULTILINE | re.DOTALL)
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n{2,}")
 _LINE_WRAP = re.compile(r"(?<!\n)\n(?!\n)")  # a single newline inside a paragraph
-
-
-def _tokens(text: str) -> list[str]:
-    words = []
-    for w in _WORD.findall(text.lower()):
-        if w in _STOPWORDS:
-            continue
-        if len(w) > 3 and w.endswith("s"):
-            w = w[:-1]
-        words.append(w)
-    return words
-
-
-def _overlap(question: str, text: str) -> float:
-    q = set(_tokens(question))
-    return len(q & set(_tokens(text))) / len(q) if q else 0.0
 
 
 class HashingEmbeddings(Embeddings):
@@ -54,7 +34,7 @@ class HashingEmbeddings(Embeddings):
     def _embed(self, text: str) -> list[float]:
         vec = [0.0] * self.size
         for w in _tokens(text):
-            vec[int(hashlib.md5(w.encode()).hexdigest(), 16) % self.size] += 1.0
+            vec[stable_hash(w, self.size)] += 1.0
         norm = math.sqrt(sum(v * v for v in vec)) or 1.0
         return [v / norm for v in vec]
 

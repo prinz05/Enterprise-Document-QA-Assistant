@@ -36,6 +36,15 @@ class Settings(BaseSettings):
 
     # --- Database ---------------------------------------------------------
     database_url: str = "postgresql+asyncpg://rag:rag@localhost:5432/rag"
+    # Apply Alembic migrations on startup. Turn off if you run `alembic upgrade head` in your deploy step.
+    run_migrations: bool = True
+
+    # --- Auth -------------------------------------------------------------
+    # Secret for signing login tokens. Set it in production; if unset, a random one is generated
+    # at startup and every user is logged out whenever the server restarts.
+    jwt_secret: str | None = None
+    jwt_expire_minutes: int = 720
+    allow_registration: bool = True
 
     # --- RAG tuning -------------------------------------------------------
     chunk_size: int = 1000
@@ -44,6 +53,13 @@ class Settings(BaseSettings):
     max_query_rewrites: int = 1
     history_turns: int = 6
     max_upload_mb: int = 25
+    # "hybrid" = dense vectors + keyword (BM25-style sparse) vectors fused with RRF; "dense" = vectors only.
+    retrieval_mode: str = "hybrid"
+    # Reranking: "none", "bedrock" (needs bedrock_rerank_model_arn) or "lexical" (offline keyword overlap).
+    rerank_provider: str = "none"
+    bedrock_rerank_model_arn: str | None = None
+    # With a reranker, this many candidates are retrieved and reranked down to retrieval_k.
+    rerank_candidates: int = 20
 
     # --- Langfuse (optional) ----------------------------------------------
     langfuse_public_key: str | None = None

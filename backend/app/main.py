@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -5,12 +6,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
+from app.auth import resolve_jwt_secret
 from app.config import Settings, get_settings
-from app.db import init_db, make_engine, make_sessionmaker
+from app.db import make_engine, make_sessionmaker, run_migrations
 from app.observability import configure_langfuse
 from app.rag.graph import RAGAgent
 from app.rag.llm import get_chat_model, get_embeddings, get_grader_model
+from app.rag.rerank import get_reranker
 from app.rag.vectorstore import VectorIndex
+from app.services import fail_interrupted_documents
 
 logging.basicConfig(level=logging.INFO)
 
@@ -21,18 +25,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         configure_langfuse(settings)
+        if settings.run_migrations:
+            await run_migrations(settings.database_url)
         engine = make_engine(settings.database_url)
-        await init_db(engine)
+        sessionmaker = make_sessionmaker(engine)
+        await fail_interrupted_documents(sessionmaker)
         index = VectorIndex(settings, get_embeddings(settings))
         app.state.settings = settings
-        app.state.sessionmaker = make_sessionmaker(engine)
+        app.state.sessionmaker = sessionmaker
         app.state.index = index
+        app.state.jwt_secret = resolve_jwt_secret(settings.jwt_secret)
+        # Index at most two uploads at a time so a bulk upload can't starve chat requests.
+        app.state.ingest_semaphore = asyncio.Semaphore(2)
         app.state.agent = RAGAgent(
             index,
             get_chat_model(settings),
             get_grader_model(settings),
             k=settings.retrieval_k,
             max_rewrites=settings.max_query_rewrites,
+            reranker=get_reranker(settings),
+            rerank_candidates=settings.rerank_candidates,
         )
         yield
         await engine.dispose()
