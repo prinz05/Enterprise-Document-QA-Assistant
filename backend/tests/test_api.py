@@ -1,5 +1,6 @@
 """End-to-end API tests using the offline model, in-memory Qdrant and SQLite."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -76,6 +77,56 @@ def test_offline_answer_quotes_the_matching_source(client):
     assert "14 characters" in body["answer"]
     assert body["citations"][0]["source"] == "it_security_policy.md"
     assert body["rewritten_query"] is None
+
+
+def parse_sse(text: str) -> list[dict]:
+    return [
+        json.loads(line[len("data: "):])
+        for line in text.splitlines()
+        if line.startswith("data: ")
+    ]
+
+
+def test_chat_stream_sends_status_tokens_and_done(client):
+    upload_samples(client)
+    with client.stream("POST", "/api/chat/stream", json={"question": "What is the minimum password length?"}) as r:
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/event-stream")
+        events = parse_sse(r.read().decode())
+
+    types = [e["type"] for e in events]
+    assert types[0] == "conversation"
+    assert types[-1] == "done"
+    assert {"retrieve", "grade", "generate"} <= {e["step"] for e in events if e["type"] == "status"}
+
+    tokens = [e["text"] for e in events if e["type"] == "token"]
+    assert len(tokens) > 1, "answer should arrive in several chunks"
+    done = events[-1]
+    assert "".join(tokens) == done["answer"]
+    assert "14 characters" in done["answer"]
+    assert done["citations"][0]["source"] == "it_security_policy.md"
+
+    messages = client.get(f"/api/conversations/{done['conversation_id']}/messages").json()
+    assert [m["role"] for m in messages] == ["user", "assistant"]
+    assert messages[1]["id"] == done["message_id"]
+
+
+def test_chat_stream_reports_errors(client, monkeypatch):
+    async def boom(*args, **kwargs):
+        raise RuntimeError("bedrock down")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr("app.services.chat_turn_events", boom)
+    with client.stream("POST", "/api/chat/stream", json={"question": "hi"}) as r:
+        events = parse_sse(r.read().decode())
+    assert events[-1]["type"] == "error"
+    assert "bedrock" not in events[-1]["detail"]  # internal details are not leaked
+
+
+def test_offline_answer_keeps_sentences_that_wrap_lines(client):
+    upload_samples(client)
+    body = client.post("/api/chat", json={"question": "How do I report a phishing email?"}).json()
+    assert '"Report Phishing" button' in body["answer"]
 
 
 def test_chat_without_documents_abstains(client):

@@ -3,12 +3,14 @@
 import hashlib
 import math
 import re
+from collections.abc import Iterator
 from typing import Any
 
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.chat_models import SimpleChatModel
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import AIMessageChunk, BaseMessage
+from langchain_core.outputs import ChatGenerationChunk
 
 from app.config import Settings
 
@@ -23,7 +25,8 @@ _STOPWORDS = set(
     "why will with you your am".split()
 )
 _PASSAGE = re.compile(r"^\[(\d+)\] \([^\n]*\)\n(.*?)(?=^\[\d+\] \(|\Z)", re.MULTILINE | re.DOTALL)
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n{2,}")
+_LINE_WRAP = re.compile(r"(?<!\n)\n(?!\n)")  # a single newline inside a paragraph
 
 
 def _tokens(text: str) -> list[str]:
@@ -95,7 +98,7 @@ class OfflineChatModel(SimpleChatModel):
 
         best, best_score = None, 0.0
         for n, body in passages:
-            for sentence in _SENTENCE_SPLIT.split(body):
+            for sentence in _SENTENCE_SPLIT.split(_LINE_WRAP.sub(" ", body)):
                 sentence = sentence.strip()
                 if not sentence or sentence.startswith("#"):
                     continue
@@ -105,6 +108,16 @@ class OfflineChatModel(SimpleChatModel):
         if best is None:
             return "I could not find this in the provided documents."
         return f"{best[1]} [{best[0]}]"
+
+    def _stream(
+        self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any
+    ) -> Iterator[ChatGenerationChunk]:
+        """Stream the reply word by word, like a real model would."""
+        for piece in re.findall(r"\S+\s*", self._call(messages, stop, run_manager, **kwargs)):
+            chunk = ChatGenerationChunk(message=AIMessageChunk(content=piece))
+            if run_manager:
+                run_manager.on_llm_new_token(piece, chunk=chunk)
+            yield chunk
 
 
 def get_chat_model(settings: Settings, model_id: str | None = None) -> BaseChatModel:
