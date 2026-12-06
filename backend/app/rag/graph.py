@@ -93,6 +93,7 @@ class RAGAgent:
         max_rewrites: int = 1,
         reranker: Reranker | None = None,
         rerank_candidates: int = 20,
+        skip_grading_rerank_score: float | None = None,
     ):
         self.index = index
         self.llm = llm
@@ -101,6 +102,7 @@ class RAGAgent:
         self.max_rewrites = max_rewrites
         self.reranker = reranker
         self.rerank_candidates = max(rerank_candidates, k)
+        self.skip_grading_rerank_score = skip_grading_rerank_score
         self.graph = self._build()
 
     # ---- nodes ---------------------------------------------------------
@@ -132,6 +134,12 @@ class RAGAgent:
         docs = state.get("documents") or []
         if not docs:
             return {"relevant": []}
+        # A confident reranker makes the LLM relevance check redundant: keep what it scored highly.
+        threshold = self.skip_grading_rerank_score
+        if self.reranker and threshold is not None:
+            confident = [d for d in docs if d.metadata.get("rerank_score", 0.0) >= threshold]
+            if confident:
+                return {"relevant": confident}
         msg = await self.grader.ainvoke(
             [
                 SystemMessage(prompts.RELEVANCE_SYSTEM),
@@ -143,9 +151,9 @@ class RAGAgent:
         if reply.upper().startswith("NONE"):
             return {"relevant": []}
         keep = {int(n) for n in re.findall(r"\d+", reply)}
-        relevant = [d for i, d in enumerate(docs, start=1) if i in keep]
-        # If the grader reply was unparseable, fall back to the raw retrieval.
-        return {"relevant": relevant if keep else docs}
+        # A reply with no valid passage numbers means "nothing relevant": better to rewrite the query or
+        # abstain than to answer from passages the grader did not vouch for.
+        return {"relevant": [d for i, d in enumerate(docs, start=1) if i in keep]}
 
     async def rewrite(self, state: RAGState) -> RAGState:
         msg = await self.grader.ainvoke(
@@ -161,6 +169,8 @@ class RAGAgent:
         docs = state.get("relevant") or []
         if not docs:
             return {"answer": NO_ANSWER, "citations": []}
+        # Note: the answer is generated for the user's original question; ``query`` (possibly rewritten)
+        # only steers retrieval, so the reply addresses what the user actually asked.
         msg = await self.llm.ainvoke(
             [
                 SystemMessage(prompts.ANSWER_SYSTEM),

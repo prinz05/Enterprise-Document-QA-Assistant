@@ -1,6 +1,6 @@
 # API
 
-All endpoints except `/api/health` and the sign-in endpoints need an `Authorization: Bearer <token>` header.
+All endpoints except `/api/health`, `/api/health/ready` and the sign-in endpoints need an `Authorization: Bearer <token>` header.
 
 | Method | Path | Description |
 |---|---|---|
@@ -13,10 +13,11 @@ All endpoints except `/api/health` and the sign-in endpoints need an `Authorizat
 | `DELETE` | `/api/documents/{id}` | Remove your document and its vectors |
 | `POST` | `/api/chat/stream` | `{question, conversation_id?}` streamed as Server-Sent Events (used by the UI) |
 | `POST` | `/api/chat` | Same request → answer, citations, latency, tokens, cost |
-| `GET` | `/api/conversations` | Your conversations |
-| `GET` | `/api/conversations/{id}/messages` | Conversation history |
+| `GET` | `/api/conversations` | Your conversations (`limit` ≤ 200, `offset`) |
+| `GET` | `/api/conversations/{id}/messages` | Conversation history (`limit` ≤ 1000, `offset`) |
 | `DELETE` | `/api/conversations/{id}` | Delete a conversation |
 | `GET` | `/api/health` | Health and config |
+| `GET` | `/api/health/ready` | Readiness probe: `200` only if Postgres and Qdrant respond, otherwise `503` |
 
 ## Streaming
 

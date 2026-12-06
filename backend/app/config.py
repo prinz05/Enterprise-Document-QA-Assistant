@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     jwt_secret: str | None = None
     jwt_expire_minutes: int = 720
     allow_registration: bool = True
+    # Max login/register attempts per client IP per minute (0 disables the limit).
+    auth_rate_limit_per_minute: int = 20
 
     # --- RAG tuning -------------------------------------------------------
     chunk_size: int = 1000
@@ -60,6 +62,13 @@ class Settings(BaseSettings):
     bedrock_rerank_model_arn: str | None = None
     # With a reranker, this many candidates are retrieved and reranked down to retrieval_k.
     rerank_candidates: int = 20
+    # With a reranker: if the best passage scores at least this, skip the LLM relevance check and keep
+    # every passage at or above it. Saves one model call per question. None = always grade.
+    skip_grading_rerank_score: float | None = None
+
+    # --- Logging ----------------------------------------------------------
+    # "text" for readable logs, "json" for one JSON object per line (log aggregators).
+    log_format: str = "text"
 
     # --- Langfuse (optional) ----------------------------------------------
     langfuse_public_key: str | None = None
