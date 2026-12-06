@@ -6,6 +6,10 @@ Endpoints under `/api/admin` need an admin account (`403` otherwise). All endpoi
 |---|---|---|
 | `POST` | `/api/auth/register` | `{email, password}` → token and user (can be disabled with `ALLOW_REGISTRATION=false`) |
 | `GET` | `/api/config` | Public: `{app_name, allow_registration}` for the sign-in screen |
+| `POST` | `/api/auth/verify-email` | `{token}` from the emailed link: confirms the address, returns a sign-in token |
+| `POST` | `/api/auth/resend-verification` | `{email}`: always `202` |
+| `POST` | `/api/auth/forgot-password` | `{email}`: always `202`, emails a one-time reset link only if the account exists |
+| `POST` | `/api/auth/reset-password` | `{token, new_password}`: link works once, ends other sign-ins, returns a sign-in token |
 | `POST` | `/api/auth/login` | `{email, password}` → token and user |
 | `GET` | `/api/auth/me` | The signed-in user |
 | `POST` | `/api/auth/logout-all` | Ends every sign-in of your account, including this one (`204`) |

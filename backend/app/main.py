@@ -10,6 +10,7 @@ from app.auth import resolve_jwt_secret
 from app.config import Settings, get_settings
 from app.db import make_engine, make_sessionmaker, run_migrations
 from app.logging_setup import RequestIdMiddleware, configure_logging
+from app.mailer import get_mailer
 from app.observability import configure_langfuse
 from app.rag.graph import RAGAgent
 from app.rag.llm import get_chat_model, get_embeddings, get_grader_model
@@ -49,6 +50,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.upload_limiter = RateLimiter(
             settings.upload_rate_limit_per_hour, 3600, "Too many uploads. Please try again later."
         )
+        # Emails per address per hour (verification and reset links): stops the app being used to spam an inbox.
+        app.state.email_limiter = RateLimiter(3, 3600)
+        app.state.mailer = get_mailer(settings)
         app.state.jwt_secret = resolve_jwt_secret(settings.jwt_secret)
         # Index at most two uploads at a time so a bulk upload can't starve chat requests.
         app.state.ingest_semaphore = asyncio.Semaphore(2)

@@ -66,8 +66,23 @@ class Settings(BaseSettings):
     allowed_email_domains: list[str] = []
     # Invitation links created by admins stay valid this long.
     invite_expire_hours: int = 168
-    # Public address of the web app, used in links (invitations, and later emails).
+    # Public address of the web app, used in links (invitations and emails).
     app_base_url: str = "http://localhost:3000"
+    # New self-registered accounts must click a link emailed to them before they can sign in.
+    # Also makes sign-up answers identical whether or not the email already has an account.
+    require_email_verification: bool = False
+
+    # --- Email (verification links, password resets) ----------------------
+    # "console" only logs the email (development), "smtp" sends it, "none" sends nothing.
+    mail_provider: str = "console"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str = "no-reply@localhost"
+    smtp_starttls: bool = True
+    reset_expire_minutes: int = 60
+    verify_expire_hours: int = 24
 
     # --- RAG tuning -------------------------------------------------------
     chunk_size: int = 1000
@@ -116,6 +131,10 @@ class Settings(BaseSettings):
             problems.append("DATABASE_URL must use a real database password (not the default 'rag')")
         if self.llm_provider == "fake":
             problems.append("LLM_PROVIDER=fake is for offline demos only")
+        if self.mail_provider == "console":
+            problems.append("MAIL_PROVIDER=console only logs emails: use smtp so password resets can reach users")
+        if self.mail_provider == "smtp" and not self.smtp_host:
+            problems.append("MAIL_PROVIDER=smtp requires SMTP_HOST")
         return problems
 
     @property

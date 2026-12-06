@@ -18,6 +18,8 @@ def prod(**overrides) -> Settings:
         "jwt_secret": GOOD_SECRET,
         "database_url": GOOD_DB,
         "llm_provider": "bedrock",
+        "mail_provider": "smtp",
+        "smtp_host": "mail.example.com",
     }
     values.update(overrides)
     return Settings(**values)
@@ -39,6 +41,8 @@ def test_a_proper_production_configuration_is_accepted():
         ({"database_url": "postgresql+asyncpg://rag:rag@db:5432/rag"}, "DATABASE_URL"),
         ({"database_url": "postgresql+asyncpg://rag@db:5432/rag"}, "DATABASE_URL"),
         ({"llm_provider": "fake"}, "LLM_PROVIDER"),
+        ({"mail_provider": "console"}, "MAIL_PROVIDER"),
+        ({"smtp_host": None}, "SMTP_HOST"),
     ],
 )
 def test_each_insecure_setting_is_reported(overrides, fragment):

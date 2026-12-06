@@ -39,6 +39,8 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Carried inside every sign-in token. Increasing it ends all existing sessions
     # (password change, admin reset, sign out everywhere).
+    # False until the user clicks the link we email them (only when REQUIRE_EMAIL_VERIFICATION is on).
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

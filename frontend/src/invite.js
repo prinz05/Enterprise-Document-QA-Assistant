@@ -8,6 +8,11 @@ function decodePayload(token) {
   }
 }
 
+/** Reads one emailed-link parameter (`verify`, `reset`) from a query string, or null. */
+export function readLinkToken(search, name) {
+  return new URLSearchParams(search).get(name) || null;
+}
+
 /** Reads `?invite=TOKEN` from a URL query string: { token, email } or null. */
 export function readInvite(search) {
   const token = new URLSearchParams(search).get("invite");

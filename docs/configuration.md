@@ -31,12 +31,14 @@ All settings are environment variables; see [`.env.example`](../.env.example). K
 | `DAILY_TOKEN_BUDGET_PER_USER` | `0` | Most tokens (input + output) a user may use per UTC day; further questions get `429` until midnight UTC. `0` = unlimited, so set it in production to cap your Bedrock bill |
 | `ALLOWED_EMAIL_DOMAINS` | empty | JSON list such as `["company.com"]`: only these domains may sign themselves up. Invited emails are exempt |
 | `APP_BASE_URL` / `INVITE_EXPIRE_HOURS` | `http://localhost:3000` / `168` | Address used in invitation links, and how long they last |
+| `MAIL_PROVIDER` | `console` | `console` (log emails, development only), `smtp` or `none`. `smtp` needs `SMTP_HOST` and uses `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_STARTTLS` (true) |
+| `REQUIRE_EMAIL_VERIFICATION` | `false` | New self-registered accounts must click an emailed link before they can sign in, and sign-up answers the same whether or not the address is taken. Invited and existing accounts are exempt. `VERIFY_EXPIRE_HOURS` (24) / `RESET_EXPIRE_MINUTES` (60) set link lifetimes |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `20` | Login/register attempts per client IP per minute (`0` disables). In-process: with several replicas, also limit at your proxy |
 | `RETRIEVAL_MODE` | `hybrid` | `hybrid` (vector + keyword) or `dense` |
 | `RERANK_PROVIDER` | `none` | `none`, `bedrock` (needs `BEDROCK_RERANK_MODEL_ARN`) or `lexical` |
 | `RERANK_CANDIDATES` | `20` | Passages retrieved for reranking |
 | `SKIP_GRADING_RERANK_SCORE` | unset | With a reranker, skip the LLM relevance check when the top passage scores at least this; passages below it are dropped. Saves one model call per question |
-| `ENVIRONMENT` | `development` | `production` makes the server refuse to start (and list why) if `JWT_SECRET` is missing or shorter than 32 characters, the database password is the default `rag`, or `LLM_PROVIDER=fake` |
+| `ENVIRONMENT` | `development` | `production` makes the server refuse to start (and list why) if `JWT_SECRET` is missing or shorter than 32 characters, the database password is the default `rag`, `LLM_PROVIDER=fake`, or `MAIL_PROVIDER` is `console`/`smtp` without a host |
 | `POSTGRES_PASSWORD` | `rag` | Used by `docker compose` for the database and the backend's `DATABASE_URL`. Set it before the first start: an existing database keeps the password it was created with (change it with `ALTER USER`), and use letters and digits only |
 | `LOG_FORMAT` | `text` | `json` writes one JSON object per log line, each tagged with a request id |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `150` | Chunking |

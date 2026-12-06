@@ -3,6 +3,7 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from pathlib import Path, PurePath
 from typing import Literal
 
@@ -12,7 +13,17 @@ from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db, services
-from app.auth import DUMMY_HASH, create_token, current_user, hash_password, invited_email, verify_password
+from app.auth import (
+    DUMMY_HASH,
+    create_purpose_token,
+    create_token,
+    current_user,
+    hash_password,
+    invited_email,
+    password_fingerprint,
+    read_purpose_token,
+    verify_password,
+)
 from app.config import Settings
 from app.rag.graph import RAGAgent
 from app.rag.loader import SUPPORTED_EXTENSIONS
@@ -25,11 +36,14 @@ from app.schemas import (
     Credentials,
     DocumentOut,
     DocumentUpdate,
+    EmailRequest,
     MessageOut,
     PasswordChange,
     PublicConfig,
     Registration,
+    ResetConfirm,
     TokenOut,
+    TokenRequest,
     UserOut,
 )
 
@@ -100,10 +114,11 @@ def _token_response(request: Request, user: db.User) -> TokenOut:
     return TokenOut(access_token=token, user=UserOut.model_validate(user))
 
 
-@router.post("/auth/register", response_model=TokenOut, status_code=201, dependencies=[Depends(auth_rate_limit)])
+@router.post("/auth/register", response_model=None, status_code=201, dependencies=[Depends(auth_rate_limit)])
 async def register(
     body: Registration,
     request: Request,
+    background: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
@@ -118,16 +133,31 @@ async def register(
         domains = [d.lower().lstrip("@") for d in settings.allowed_email_domains]
         if domains and email.rsplit("@", 1)[-1] not in domains:
             raise HTTPException(403, f"Registration is limited to these email domains: {', '.join(domains)}")
-    if await session.scalar(select(db.User).where(db.User.email == email)):
+    password_hash = hash_password(body.password)  # always hash, so timing doesn't reveal an existing account
+    existing = await session.scalar(select(db.User).where(db.User.email == email))
+    if settings.require_email_verification and not body.invite_token:
+        # Identical answer whether or not the address already has an account: nothing to enumerate.
+        if existing is None:
+            user = db.User(email=email, password_hash=password_hash, email_verified=False)
+            session.add(user)
+            await session.commit()
+            background.add_task(_send_verification, request.app, user.id, email)
+        return JSONResponse({"status": "verification_sent", "detail": VERIFY_NOTICE}, status_code=202)
+    if existing:
         raise HTTPException(409, "An account with this email already exists")
-    user = db.User(email=email, password_hash=hash_password(body.password))
+    user = db.User(email=email, password_hash=password_hash)  # invited addresses count as verified
     session.add(user)
     await session.commit()
     return _token_response(request, user)
 
 
 @router.post("/auth/login", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
-async def login(body: Credentials, request: Request, session: AsyncSession = Depends(get_session)):
+async def login(
+    body: Credentials,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
     user = await session.scalar(select(db.User).where(db.User.email == body.email.strip().lower()))
     # Always run a hash verification so timing doesn't reveal whether the email exists.
     stored_hash = user.password_hash if user is not None else DUMMY_HASH
@@ -136,6 +166,125 @@ async def login(body: Credentials, request: Request, session: AsyncSession = Dep
         raise HTTPException(401, "Incorrect email or password")
     if not user.is_active:
         raise HTTPException(403, "This account has been disabled")
+    if settings.require_email_verification and not user.email_verified:
+        raise HTTPException(403, "Please verify your email address first. Check your inbox for the link.")
+    return _token_response(request, user)
+
+
+# ---- email verification and password reset ---------------------------------
+VERIFY_NOTICE = "If this address can be registered, we have sent a verification link. Check your inbox."
+RESET_NOTICE = "If an account exists for that address, we have sent a password reset link."
+
+
+def _acknowledge(message: str) -> JSONResponse:
+    return JSONResponse({"detail": message}, status_code=202)
+
+
+def _may_send_email(app, email: str) -> bool:
+    """At most a few links per address per hour, so the app can't be used to spam someone's inbox."""
+    try:
+        app.state.email_limiter.check(email)
+    except HTTPException:
+        return False
+    return True
+
+
+async def _send_verification(app, user_id: str, email: str) -> None:
+    settings: Settings = app.state.settings
+    if not _may_send_email(app, email):
+        return
+    token = create_purpose_token(
+        user_id, "verify", app.state.jwt_secret, timedelta(hours=settings.verify_expire_hours), email=email
+    )
+    link = f"{settings.app_base_url.rstrip('/')}/?verify={token}"
+    await app.state.mailer.send(
+        email,
+        f"Verify your email for {settings.app_name}",
+        f"Open this link to verify your email address and sign in:\n\n{link}\n\n"
+        f"It works for {settings.verify_expire_hours} hours. If you did not sign up, ignore this email.",
+    )
+
+
+async def _send_reset(app, user_id: str, email: str, password_hash: str) -> None:
+    settings: Settings = app.state.settings
+    if not _may_send_email(app, email):
+        return
+    token = create_purpose_token(
+        user_id,
+        "reset",
+        app.state.jwt_secret,
+        timedelta(minutes=settings.reset_expire_minutes),
+        ph=password_fingerprint(password_hash),
+    )
+    link = f"{settings.app_base_url.rstrip('/')}/?reset={token}"
+    await app.state.mailer.send(
+        email,
+        f"Reset your password for {settings.app_name}",
+        f"Open this link to choose a new password:\n\n{link}\n\n"
+        f"It works once, for {settings.reset_expire_minutes} minutes. If you did not ask for this, ignore this email.",
+    )
+
+
+@router.post("/auth/verify-email", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
+async def verify_email(
+    body: TokenRequest, request: Request, session: AsyncSession = Depends(get_session)
+):
+    """Confirm an email address from the emailed link; signs the user in."""
+    claims = read_purpose_token(body.token, request.app.state.jwt_secret, "verify")
+    user = await session.get(db.User, claims["sub"]) if claims else None
+    if user is None or claims is None or user.email != claims.get("email"):
+        raise HTTPException(400, "This verification link is invalid or has expired")
+    if not user.is_active:
+        raise HTTPException(403, "This account has been disabled")
+    user.email_verified = True
+    await session.commit()
+    return _token_response(request, user)
+
+
+@router.post("/auth/resend-verification", dependencies=[Depends(auth_rate_limit)])
+async def resend_verification(
+    body: EmailRequest,
+    request: Request,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    user = await session.scalar(select(db.User).where(db.User.email == body.email.strip().lower()))
+    if user is not None and user.is_active and not user.email_verified and settings.require_email_verification:
+        background.add_task(_send_verification, request.app, user.id, user.email)
+    return _acknowledge(VERIFY_NOTICE)
+
+
+@router.post("/auth/forgot-password", dependencies=[Depends(auth_rate_limit)])
+async def forgot_password(
+    body: EmailRequest,
+    request: Request,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+):
+    """Always answers the same, so it can't be used to find out which emails have accounts."""
+    user = await session.scalar(select(db.User).where(db.User.email == body.email.strip().lower()))
+    if user is not None and user.is_active:
+        background.add_task(_send_reset, request.app, user.id, user.email, user.password_hash)
+    return _acknowledge(RESET_NOTICE)
+
+
+@router.post("/auth/reset-password", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
+async def reset_password(
+    body: ResetConfirm, request: Request, session: AsyncSession = Depends(get_session)
+):
+    """Choose a new password with the emailed link. The link works once; every other sign-in ends."""
+    claims = read_purpose_token(body.token, request.app.state.jwt_secret, "reset")
+    user = await session.get(db.User, claims["sub"]) if claims else None
+    if user is None or claims is None or claims.get("ph") != password_fingerprint(user.password_hash):
+        raise HTTPException(400, "This reset link is invalid, has expired, or was already used")
+    if not user.is_active:
+        raise HTTPException(403, "This account has been disabled")
+    user.password_hash = hash_password(body.new_password)
+    user.session_version += 1
+    user.email_verified = True  # they just proved they control the inbox
+    await session.commit()
+    logger.info("User %s reset their password by email", user.email)
     return _token_response(request, user)
 
 
