@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, auth } from "./api.js";
+import AdminPanel from "./components/AdminPanel.jsx";
+import ChangePasswordDialog from "./components/ChangePasswordDialog.jsx";
 import AuthScreen from "./components/AuthScreen.jsx";
 import ChatMessage from "./components/ChatMessage.jsx";
 import Sidebar from "./components/Sidebar.jsx";
@@ -52,6 +54,8 @@ function Workspace({ user, onSignOut }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [view, setView] = useState("chat"); // "chat" | "admin"
+  const [changingPassword, setChangingPassword] = useState(false);
   const bottomRef = useRef(null);
   const abortRef = useRef(null);
 
@@ -224,7 +228,12 @@ function Workspace({ user, onSignOut }) {
         onDeleteDocument={(id) => documentAction(() => api.deleteDocument(id))}
         onSetVisibility={(id, v) => documentAction(() => api.setVisibility(id, v))}
         onSignOut={onSignOut}
+        onOpenAdmin={() => setView("admin")}
+        onChangePassword={() => setChangingPassword(true)}
       />
+      {view === "admin" && user.is_admin ? (
+        <AdminPanel currentUser={user} onClose={() => setView("chat")} />
+      ) : (
       <main className="chat">
         <header className="chat-header">
           <h1>Enterprise Document Q&amp;A</h1>
@@ -291,6 +300,19 @@ function Workspace({ user, onSignOut }) {
           )}
         </form>
       </main>
+      )}
+      {changingPassword && (
+        <ChangePasswordDialog
+          onClose={() => setChangingPassword(false)}
+          onSignOutEverywhere={async () => {
+            try {
+              await api.logoutAll();
+            } finally {
+              onSignOut();
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

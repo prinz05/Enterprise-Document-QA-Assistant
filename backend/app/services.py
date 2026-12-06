@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import db
@@ -32,6 +32,28 @@ INTERRUPTED_ERROR = "The server restarted while this file was processing. Please
 
 class ConversationNotFound(Exception):
     pass
+
+
+async def chunks_indexed_today(session: AsyncSession, user_id: str) -> int:
+    """Passages this user's uploads have been split into since midnight UTC (what embedding costs scale with)."""
+    midnight = _now().replace(hour=0, minute=0, second=0, microsecond=0)
+    total = await session.scalar(
+        select(func.coalesce(func.sum(db.Document.num_chunks), 0)).where(
+            db.Document.owner_id == user_id, db.Document.created_at >= midnight
+        )
+    )
+    return int(total or 0)
+
+
+async def tokens_used_today(session: AsyncSession, user_id: str) -> int:
+    """Input + output tokens this user's answers have used since midnight UTC."""
+    midnight = _now().replace(hour=0, minute=0, second=0, microsecond=0)
+    total = await session.scalar(
+        select(func.coalesce(func.sum(db.Message.input_tokens + db.Message.output_tokens), 0))
+        .join(db.Conversation, db.Conversation.id == db.Message.conversation_id)
+        .where(db.Conversation.user_id == user_id, db.Message.created_at >= midnight)
+    )
+    return int(total or 0)
 
 
 async def create_documents(
@@ -121,6 +143,45 @@ async def _process_document(
             current.status = "ready"
             current.num_pages = len(pages)
             current.num_chunks = len(chunks)
+        await session.commit()
+
+
+async def ensure_admin(sessionmaker: async_sessionmaker, settings: Settings) -> None:
+    """Create the admin named by ADMIN_EMAIL, or promote that account if it already exists.
+
+    Emails are not verified, so anyone could have registered the admin's address first. An existing
+    account is therefore promoted only when ADMIN_PASSWORD is set and matches that account's current
+    password. An existing password is never changed. An account that is already an admin is left alone.
+    """
+    if not settings.admin_email:
+        return
+    from app.auth import ahash_password, averify_password  # local import: auth imports db
+
+    email = settings.admin_email.strip().lower()
+    async with sessionmaker() as session:
+        user = await session.scalar(select(db.User).where(db.User.email == email))
+        if user is None:
+            if not settings.admin_password or len(settings.admin_password) < 8:
+                logger.warning("ADMIN_EMAIL is set but ADMIN_PASSWORD is missing or too short: no admin created.")
+                return
+            admin_hash = await ahash_password(settings.admin_password)
+            session.add(db.User(email=email, password_hash=admin_hash, is_admin=True))
+            logger.info("Created admin account %s", email)
+        else:
+            password = settings.admin_password
+            proven = bool(password) and await averify_password(password or "", user.password_hash)
+            if not proven:
+                if user.is_admin:
+                    logger.info("Account %s is already an admin", email)
+                else:
+                    logger.warning(
+                        "ADMIN_EMAIL %s is an existing, non-admin account: not promoted, because ADMIN_PASSWORD is "
+                        "missing or is not that account's password.",
+                        email,
+                    )
+                return
+            user.is_admin, user.is_active = True, True
+            logger.info("Account %s is an admin", email)
         await session.commit()
 
 

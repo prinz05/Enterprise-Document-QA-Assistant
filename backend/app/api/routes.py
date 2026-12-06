@@ -1,8 +1,10 @@
 import asyncio
 import json
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from pathlib import Path, PurePath
 from typing import Literal
 
@@ -11,13 +13,19 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import db, services
-from app.auth import DUMMY_HASH, create_token, current_user, hash_password, verify_password
+from app import db, linktokens, services
+from app.auth import (
+    DUMMY_HASH,
+    ahash_password,
+    averify_password,
+    create_token,
+    current_user,
+)
 from app.config import Settings
 from app.rag.graph import RAGAgent
 from app.rag.loader import SUPPORTED_EXTENSIONS
 from app.rag.vectorstore import VectorIndex
-from app.ratelimit import auth_rate_limit
+from app.ratelimit import auth_rate_limit, chat_rate_limit, upload_rate_limit
 from app.schemas import (
     ChatRequest,
     ChatResponse,
@@ -25,8 +33,14 @@ from app.schemas import (
     Credentials,
     DocumentOut,
     DocumentUpdate,
+    EmailRequest,
     MessageOut,
+    PasswordChange,
+    PublicConfig,
+    Registration,
+    ResetConfirm,
     TokenOut,
+    TokenRequest,
     UserOut,
 )
 
@@ -63,6 +77,12 @@ async def health(settings: Settings = Depends(get_settings), index: VectorIndex 
     }
 
 
+@router.get("/config", response_model=PublicConfig)
+async def public_config(settings: Settings = Depends(get_settings)):
+    """What the sign-in screen needs before anyone is signed in."""
+    return PublicConfig(app_name=settings.app_name, allow_registration=settings.allow_registration)
+
+
 @router.get("/health/ready")
 async def ready(request: Request, index: VectorIndex = Depends(get_index)):
     """Readiness probe: succeeds only if Postgres and Qdrant answer."""
@@ -87,37 +107,240 @@ async def ready(request: Request, index: VectorIndex = Depends(get_index)):
 # ---- auth --------------------------------------------------------------
 def _token_response(request: Request, user: db.User) -> TokenOut:
     settings: Settings = request.app.state.settings
-    token = create_token(user.id, request.app.state.jwt_secret, settings.jwt_expire_minutes)
+    token = create_token(user.id, request.app.state.jwt_secret, settings.jwt_expire_minutes, user.session_version)
     return TokenOut(access_token=token, user=UserOut.model_validate(user))
 
 
-@router.post("/auth/register", response_model=TokenOut, status_code=201, dependencies=[Depends(auth_rate_limit)])
+@router.post("/auth/register", response_model=None, status_code=201, dependencies=[Depends(auth_rate_limit)])
 async def register(
+    body: Registration,
+    request: Request,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    email = body.email.strip().lower()
+    if body.invite_token:
+        # An admin's invitation works even when open registration is off, but only for the invited address.
+        invite = await linktokens.lookup(session, body.invite_token, "invite")
+        if invite is None or invite.subject != email:
+            raise HTTPException(400, "This invitation is invalid, has expired, or is for a different email address")
+    else:
+        if not settings.allow_registration:
+            raise HTTPException(403, "Registration is by invitation only. Ask an administrator to invite you.")
+        domains = [d.lower().lstrip("@") for d in settings.allowed_email_domains]
+        if domains and email.rsplit("@", 1)[-1] not in domains:
+            raise HTTPException(403, f"Registration is limited to these email domains: {', '.join(domains)}")
+    password_hash = await ahash_password(body.password)  # always hash, so timing doesn't reveal an existing account
+    existing = await session.scalar(select(db.User).where(db.User.email == email))
+    if settings.require_email_verification and not body.invite_token:
+        # Identical answer whether or not the address already has an account: nothing to enumerate.
+        if existing is None:
+            user = db.User(email=email, password_hash=password_hash, email_verified=False)
+            session.add(user)
+            await session.commit()
+            background.add_task(_send_verification, request.app, user.id, email, _client(request))
+        return JSONResponse({"status": "verification_sent", "detail": VERIFY_NOTICE}, status_code=202)
+    if existing:
+        raise HTTPException(409, "An account with this email already exists")
+    user = db.User(email=email, password_hash=password_hash)  # invited addresses count as verified
+    session.add(user)
+    await session.commit()
+    if body.invite_token:
+        invite = await linktokens.lookup(session, body.invite_token, "invite")
+        if invite:
+            await linktokens.use_up(session, invite)
+    return _token_response(request, user)
+
+
+@router.post("/auth/login", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
+async def login(
     body: Credentials,
     request: Request,
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
-    if not settings.allow_registration:
-        raise HTTPException(403, "Registration is disabled")
-    email = body.email.strip().lower()
-    if await session.scalar(select(db.User).where(db.User.email == email)):
-        raise HTTPException(409, "An account with this email already exists")
-    user = db.User(email=email, password_hash=hash_password(body.password))
-    session.add(user)
-    await session.commit()
-    return _token_response(request, user)
-
-
-@router.post("/auth/login", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
-async def login(body: Credentials, request: Request, session: AsyncSession = Depends(get_session)):
     user = await session.scalar(select(db.User).where(db.User.email == body.email.strip().lower()))
     # Always run a hash verification so timing doesn't reveal whether the email exists.
     stored_hash = user.password_hash if user is not None else DUMMY_HASH
-    password_ok = verify_password(body.password, stored_hash)
+    password_ok = await averify_password(body.password, stored_hash)
     if user is None or not password_ok:
         raise HTTPException(401, "Incorrect email or password")
+    if not user.is_active:
+        raise HTTPException(403, "This account has been disabled")
+    if settings.require_email_verification and not user.email_verified:
+        raise HTTPException(403, "Please verify your email address first. Check your inbox for the link.")
     return _token_response(request, user)
+
+
+# ---- email verification and password reset ---------------------------------
+VERIFY_NOTICE = "If this address can be registered, we have sent a verification link. Check your inbox."
+RESET_NOTICE = "If an account exists for that address, we have sent a password reset link."
+
+
+def _acknowledge(message: str) -> JSONResponse:
+    return JSONResponse({"detail": message}, status_code=202)
+
+
+def _client(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _may_send_email(app, email: str, client: str) -> bool:
+    """Limits links per hour so the app can't be used to spam an inbox, without letting a stranger use up
+    an address's quota: each client gets 3 per address, and the address as a whole gets 10."""
+    try:
+        app.state.email_pair_limiter.check(f"{client}|{email}")
+        app.state.email_limiter.check(email)
+    except HTTPException:
+        return False
+    return True
+
+
+async def _send_verification(app, user_id: str, email: str, client: str) -> None:
+    settings: Settings = app.state.settings
+    if not _may_send_email(app, email, client):
+        return
+    async with app.state.sessionmaker() as session:
+        token = await linktokens.issue(
+            session, "verify", user_id, timedelta(hours=settings.verify_expire_hours), extra=email
+        )
+    link = f"{settings.app_base_url.rstrip('/')}/?verify={token}"
+    await app.state.mailer.send(
+        email,
+        f"Verify your email for {settings.app_name}",
+        f"Open this link to verify your email address and sign in:\n\n{link}\n\n"
+        f"It works for {settings.verify_expire_hours} hours. If you did not sign up, ignore this email.",
+    )
+
+
+async def _send_reset(app, user_id: str, email: str, password_hash: str, client: str) -> None:
+    settings: Settings = app.state.settings
+    if not _may_send_email(app, email, client):
+        return
+    async with app.state.sessionmaker() as session:
+        token = await linktokens.issue(
+            session,
+            "reset",
+            user_id,
+            timedelta(minutes=settings.reset_expire_minutes),
+            extra=linktokens.password_fingerprint(password_hash),
+        )
+    link = f"{settings.app_base_url.rstrip('/')}/?reset={token}"
+    await app.state.mailer.send(
+        email,
+        f"Reset your password for {settings.app_name}",
+        f"Open this link to choose a new password:\n\n{link}\n\n"
+        f"It works once, for {settings.reset_expire_minutes} minutes. If you did not ask for this, ignore this email.",
+    )
+
+
+@router.get("/auth/invite", dependencies=[Depends(auth_rate_limit)])
+async def invite_details(token: str = Query(max_length=200), session: AsyncSession = Depends(get_session)):
+    """Which address an invitation is for, so the sign-up form can fill it in."""
+    record = await linktokens.lookup(session, token, "invite")
+    if record is None:
+        raise HTTPException(404, "This invitation is invalid or has expired")
+    return {"email": record.subject}
+
+
+@router.post("/auth/verify-email", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
+async def verify_email(
+    body: TokenRequest, request: Request, session: AsyncSession = Depends(get_session)
+):
+    """Confirm an email address from the emailed link; signs the user in."""
+    record = await linktokens.lookup(session, body.token, "verify")
+    user = await session.get(db.User, record.subject) if record else None
+    if user is None or record is None or user.email != record.extra:
+        raise HTTPException(400, "This verification link is invalid or has expired")
+    if not user.is_active:
+        raise HTTPException(403, "This account has been disabled")
+    user.email_verified = True
+    await session.commit()
+    await linktokens.use_up(session, record)
+    return _token_response(request, user)
+
+
+@router.post("/auth/resend-verification", dependencies=[Depends(auth_rate_limit)])
+async def resend_verification(
+    body: EmailRequest,
+    request: Request,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    user = await session.scalar(select(db.User).where(db.User.email == body.email.strip().lower()))
+    if user is not None and user.is_active and not user.email_verified and settings.require_email_verification:
+        background.add_task(_send_verification, request.app, user.id, user.email, _client(request))
+    return _acknowledge(VERIFY_NOTICE)
+
+
+@router.post("/auth/forgot-password", dependencies=[Depends(auth_rate_limit)])
+async def forgot_password(
+    body: EmailRequest,
+    request: Request,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+):
+    """Always answers the same, so it can't be used to find out which emails have accounts."""
+    user = await session.scalar(select(db.User).where(db.User.email == body.email.strip().lower()))
+    if user is not None and user.is_active:
+        background.add_task(_send_reset, request.app, user.id, user.email, user.password_hash, _client(request))
+    return _acknowledge(RESET_NOTICE)
+
+
+@router.post("/auth/reset-password", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
+async def reset_password(
+    body: ResetConfirm, request: Request, session: AsyncSession = Depends(get_session)
+):
+    """Choose a new password with the emailed link. The link works once; every other sign-in ends."""
+    record = await linktokens.lookup(session, body.token, "reset")
+    user = await session.get(db.User, record.subject) if record else None
+    if user is None or record is None or record.extra != linktokens.password_fingerprint(user.password_hash):
+        raise HTTPException(400, "This reset link is invalid, has expired, or was already used")
+    if not user.is_active:
+        raise HTTPException(403, "This account has been disabled")
+    user.password_hash = await ahash_password(body.new_password)
+    user.session_version += 1
+    user.email_verified = True  # they just proved they control the inbox
+    await session.commit()
+    await linktokens.use_up(session, record)
+    logger.info("User %s reset their password by email", user.email)
+    return _token_response(request, user)
+
+
+@router.post("/auth/change-password", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
+async def change_password(
+    body: PasswordChange,
+    request: Request,
+    user: db.User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Change your own password. Other sign-ins end; the response carries a fresh token for this one.
+
+    A wrong current password is a 400, not a 401, so the UI doesn't mistake it for an expired session.
+    """
+    if not await averify_password(body.current_password, user.password_hash):
+        raise HTTPException(400, "Your current password is incorrect")
+    if body.new_password == body.current_password:
+        raise HTTPException(400, "Choose a password different from your current one")
+    stored = await session.get(db.User, user.id)
+    assert stored is not None
+    stored.password_hash = await ahash_password(body.new_password)
+    stored.session_version += 1  # ends every other sign-in; the token below belongs to the new version
+    await session.commit()
+    logger.info("User %s changed their password", stored.email)
+    return _token_response(request, stored)
+
+
+@router.post("/auth/logout-all", status_code=204)
+async def sign_out_everywhere(user: db.User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+    """End every sign-in of this account, including the current one (lost or shared devices)."""
+    stored = await session.get(db.User, user.id)
+    assert stored is not None
+    stored.session_version += 1
+    await session.commit()
+    logger.info("User %s signed out everywhere", stored.email)
 
 
 @router.get("/auth/me", response_model=UserOut)
@@ -161,7 +384,12 @@ async def _spool_upload(f: UploadFile, name: str, max_mb: int, directory: Path) 
     return path
 
 
-@router.post("/documents", response_model=list[DocumentOut], status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/documents",
+    response_model=list[DocumentOut],
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(upload_rate_limit)],
+)
 async def upload_documents(
     request: Request,
     files: list[UploadFile],
@@ -173,6 +401,9 @@ async def upload_documents(
     settings: Settings = Depends(get_settings),
 ):
     """Accept the files and index them in the background; poll GET /documents for their status."""
+    await _enforce_index_budget(session, user, settings)
+    if settings.max_files_per_upload and len(files) > settings.max_files_per_upload:
+        raise HTTPException(413, f"Upload at most {settings.max_files_per_upload} files at a time")
     names = [f.filename or "upload" for f in files]
     for name in names:
         if PurePath(name).suffix.lower() not in SUPPORTED_EXTENSIONS:
@@ -252,6 +483,36 @@ async def delete_document(
 
 
 # ---- chat --------------------------------------------------------------
+async def _enforce_token_budget(session: AsyncSession, user: db.User, settings: Settings) -> None:
+    budget = settings.daily_token_budget_per_user
+    if budget and await services.tokens_used_today(session, user.id) >= budget:
+        raise HTTPException(429, "You have reached today's usage limit. It resets at midnight UTC.")
+
+
+def _begin_chat(request: Request, user: db.User, settings: Settings) -> None:
+    """Allow only a few questions per user at once. Entries expire, so a dropped connection can't lock anyone out."""
+    cap = settings.max_concurrent_chats_per_user
+    active = request.app.state.chat_active
+    now = time.monotonic()
+    running = [t for t in active.get(user.id, []) if now - t < 300]
+    if cap and len(running) >= cap:
+        active[user.id] = running
+        raise HTTPException(429, "You already have questions being answered. Wait for one to finish.")
+    active[user.id] = [*running, now]
+
+
+def _end_chat(request: Request, user: db.User) -> None:
+    running = request.app.state.chat_active.get(user.id, [])
+    if running:
+        running.pop(0)
+
+
+async def _enforce_index_budget(session: AsyncSession, user: db.User, settings: Settings) -> None:
+    budget = settings.daily_indexed_chunks_per_user
+    if budget and await services.chunks_indexed_today(session, user.id) >= budget:
+        raise HTTPException(429, "You have reached today's indexing limit. It resets at midnight UTC.")
+
+
 async def _check_conversation(session: AsyncSession, conversation_id: str | None, user: db.User) -> None:
     if conversation_id:
         conversation = await session.get(db.Conversation, conversation_id)
@@ -259,15 +520,18 @@ async def _check_conversation(session: AsyncSession, conversation_id: str | None
             raise HTTPException(404, "Conversation not found")
 
 
-@router.post("/chat", response_model=ChatResponse)
+@router.post("/chat", response_model=ChatResponse, dependencies=[Depends(chat_rate_limit)])
 async def chat(
     body: ChatRequest,
+    request: Request,
     user: db.User = Depends(current_user),
     session: AsyncSession = Depends(get_session),
     agent: RAGAgent = Depends(get_agent),
     settings: Settings = Depends(get_settings),
 ):
     await _check_conversation(session, body.conversation_id, user)
+    await _enforce_token_budget(session, user, settings)
+    _begin_chat(request, user, settings)
     try:
         return await services.chat_turn(
             session,
@@ -279,13 +543,15 @@ async def chat(
         )
     except services.ConversationNotFound as exc:
         raise HTTPException(404, "Conversation not found") from exc
+    finally:
+        _end_chat(request, user)
 
 
 def _sse(event: dict) -> str:
     return f"event: {event['type']}\ndata: {json.dumps(event, default=str)}\n\n"
 
 
-@router.post("/chat/stream")
+@router.post("/chat/stream", dependencies=[Depends(chat_rate_limit)])
 async def chat_stream(
     body: ChatRequest,
     request: Request,
@@ -296,6 +562,8 @@ async def chat_stream(
 ):
     """Server-Sent Events: ``conversation``, ``status``, ``token``, then ``done`` (or ``error``)."""
     await _check_conversation(session, body.conversation_id, user)
+    await _enforce_token_budget(session, user, settings)
+    _begin_chat(request, user, settings)
 
     async def events() -> AsyncIterator[str]:
         # The session lives inside the generator: it must outlive the endpoint function.
@@ -313,6 +581,8 @@ async def chat_stream(
             except Exception:
                 logger.exception("Streaming chat turn failed")
                 yield _sse({"type": "error", "detail": "The assistant failed to answer. Please try again."})
+            finally:
+                _end_chat(request, user)
 
     return StreamingResponse(
         events(),

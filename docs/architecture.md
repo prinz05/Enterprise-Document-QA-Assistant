@@ -61,9 +61,12 @@ interrupted by a server restart are marked `failed` on startup.
 backend/
   app/
     main.py            FastAPI app + lifespan wiring
-    api/routes.py      REST + streaming endpoints
+    api/routes.py      REST + streaming endpoints (sign-in, documents, chat)
+    api/admin.py       admin endpoints: users, invitations, documents, audit log
     auth.py            password hashing (scrypt) and JWT sign-in
-    ratelimit.py       per-IP rate limiter for the sign-in endpoints
+    ratelimit.py       in-process rate limiters (per IP for sign-in, per user for chat and uploads)
+    linktokens.py      short single-use tokens for emailed links
+    mailer.py          console / SMTP / no-op email sending
     logging_setup.py   text/JSON logging with a request id per request
     services.py        background ingestion and chat-turn logic
     db.py              SQLAlchemy async models
@@ -128,3 +131,11 @@ assistant message in PostgreSQL and shown in the UI.
 - **Tracing:** with Langfuse on, chat responses include a `trace_id` to find the run in Langfuse.
 - **Types:** `mypy` runs in CI alongside `ruff` and the tests.
 - Not covered: a cache for full answers (answers depend on each user's documents, so caching them is easy to get wrong).
+- **Usage limits.** Questions and uploads are rate limited per signed-in user, and `DAILY_TOKEN_BUDGET_PER_USER` caps tokens per UTC day (summed from stored answers), so one account cannot run up the model bill. Limits are in-process: with several replicas each one counts separately.
+- **Email links.** Verification, reset and invitation links carry a short random token (about 32 characters). Only its hash is stored (`link_tokens` table), it expires, and using it deletes it, so each link works once and a database leak yields no working links. A reset link is also tied to the current password, so changing the password kills it. Forgot-password, resend and sign-up (with verification on) give the same answer for known and unknown addresses, and each address gets at most 3 emails an hour.
+- **Admin audit log.** Every admin action is saved in the `audit_log` table in the same transaction as the change, as plain text so it survives deleting the people involved. It never records passwords. Admins read it in the Admin panel.
+- **Hashing.** scrypt runs in a small thread pool (4 workers), so sign-ins never freeze the server and a flood of them cannot use every core.
+- **Email quota.** Each client may trigger 3 links per address per hour, and an address 10 in total, so a stranger cannot use up someone's quota and block their real reset. Asking for another link does not cancel the first; using any link ends the rest.
+- **Invitations.** An admin creates an email-bound, single-use link (`/?invite=…`, `INVITE_EXPIRE_HOURS`). It lets that address register even with `ALLOW_REGISTRATION=false` and skips the domain list.
+- **Sessions.** Every sign-in token carries the user's `session_version` (`users.session_version`, migration `0004`). Changing a password, an admin password reset, or **Sign out on all devices** increases the version, so every earlier token is rejected immediately. There is no clock comparison, so back-to-back changes can't be confused. The user changing their own password gets a fresh token and stays signed in. Tokens are still stored in the browser's `localStorage` and last `JWT_EXPIRE_MINUTES`.
+- **Admins.** `users.is_admin` / `users.is_active` (migration `0002`). Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to create the first admin at startup; after that, admins can promote others in the **Admin panel** (shown in the sidebar for admins). Admins manage accounts and see document metadata, but cannot read other users' conversations or search their private documents. Every admin action is written to the log with the admin's email. An existing account is promoted at startup only if `ADMIN_PASSWORD` matches its current password (emails are not verified, so this stops a stranger who registered the admin's address first from being promoted). To recover if the only admin forgot their password, set `ADMIN_EMAIL` to an address that has no account yet, together with a new `ADMIN_PASSWORD`, and restart: that admin is created.

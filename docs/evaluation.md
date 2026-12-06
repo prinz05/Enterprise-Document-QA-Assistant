@@ -11,6 +11,17 @@ expected source documents, must-include facts and a reference answer:
 | `follow_up` | 3 | Follow-ups that only make sense with the earlier turns (`history`) |
 | `out_of_scope` | 4 | Questions the documents don't answer, which the assistant should decline |
 
+Before the full run, spend a few cents on a smoke test. With `LLM_PROVIDER=bedrock` the runner first makes one
+tiny embedding call and one tiny chat call, and stops with a readable message if credentials, model access,
+model ids or `EMBEDDING_DIM` are wrong. `--limit N` then runs only N questions, spread across the categories:
+
+```bash
+cd backend
+python -m eval.run_eval --label smoke --limit 5
+```
+
+The full runs:
+
 ```bash
 cd backend
 python -m eval.run_eval --label baseline
