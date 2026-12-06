@@ -69,18 +69,28 @@ function Workspace({ user, onSignOut }) {
     refresh();
   }, [refresh]);
 
-  // Uploads are indexed in the background: poll until none is still processing.
+  // Uploads are indexed in the background: poll until none is still processing, backing off from 2 s to 10 s.
   const processing = documents.some((d) => d.status === "processing");
   useEffect(() => {
     if (!processing) return undefined;
-    const timer = setInterval(async () => {
+    let delay = 2000;
+    let timer;
+    let cancelled = false;
+    const poll = async () => {
       try {
-        setDocuments(await api.listDocuments());
+        const docs = await api.listDocuments();
+        if (!cancelled) setDocuments(docs);
       } catch {
         /* keep polling */
       }
-    }, 2000);
-    return () => clearInterval(timer);
+      delay = Math.min(delay * 1.5, 10000);
+      if (!cancelled) timer = setTimeout(poll, delay);
+    };
+    timer = setTimeout(poll, delay);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [processing]);
 
   useEffect(() => {
@@ -137,14 +147,14 @@ function Workspace({ user, onSignOut }) {
         text,
         activeId,
         (event) => {
-          if (event.type === "conversation") {
-            setActiveId(event.conversation_id);
-          } else if (event.type === "status") {
+          if (event.type === "status") {
             update(() => ({ status: event.label }));
           } else if (event.type === "token") {
             update((m) => ({ content: m.content + event.text }));
           } else if (event.type === "done") {
             finished = true;
+            // The server only stores complete turns, so the conversation exists from here on.
+            setActiveId(event.conversation_id);
             update(() => ({
               id: event.message_id,
               content: event.answer,
@@ -221,7 +231,7 @@ function Workspace({ user, onSignOut }) {
           <span className="muted">Answers grounded in your documents, with citations</span>
         </header>
 
-        <section className="messages">
+        <section className="messages" aria-live="polite" aria-busy={busy}>
           {messages.length === 0 && (
             <div className="empty">
               <p>
@@ -244,7 +254,11 @@ function Workspace({ user, onSignOut }) {
           <div ref={bottomRef} />
         </section>
 
-        {error && <div className="error">{error}</div>}
+        {error && (
+          <div className="error" role="alert">
+            {error}
+          </div>
+        )}
 
         <form
           className="composer"
@@ -254,6 +268,7 @@ function Workspace({ user, onSignOut }) {
           }}
         >
           <textarea
+            aria-label="Your question"
             value={input}
             placeholder="Ask a question about your documents…"
             rows={2}

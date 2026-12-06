@@ -25,9 +25,11 @@ contextualize ─► retrieve ─► [rerank] ─► grade ──(relevant passa
 | `contextualize` | Rewrites a follow-up ("what about sick leave?") into a standalone query using chat history |
 | `retrieve` | Hybrid search over Qdrant, restricted to the user's own and shared documents |
 | `rerank` | Optional: scores a larger candidate set (default 20) with a rerank model and keeps the best `k` |
-| `grade` | LLM keeps only the passages that help answer the question |
+| `grade` | LLM keeps only the passages that help answer the question; an unparseable reply counts as "nothing relevant". With a reranker and `SKIP_GRADING_RERANK_SCORE` set, confident reranker scores replace this model call |
 | `rewrite` | If nothing relevant came back, reformulates the query and retries retrieval |
 | `generate` | Answers only from the kept passages, citing them as `[1]`, `[2]`; abstains when nothing relevant is found |
+
+Chunks are split on Markdown headings where possible and prefixed with their section title, which is also stored as `section` metadata. DOCX tables are extracted in order, one row per line.
 
 Citations returned by the API are the passages actually referenced in the answer, with source file, page,
 chunk index, retrieval score and a snippet.
@@ -61,6 +63,8 @@ backend/
     main.py            FastAPI app + lifespan wiring
     api/routes.py      REST + streaming endpoints
     auth.py            password hashing (scrypt) and JWT sign-in
+    ratelimit.py       per-IP rate limiter for the sign-in endpoints
+    logging_setup.py   text/JSON logging with a request id per request
     services.py        background ingestion and chat-turn logic
     db.py              SQLAlchemy async models
     observability.py   Langfuse callbacks, token + cost accounting
@@ -70,17 +74,19 @@ backend/
       rerank.py        Bedrock and offline rerankers
       llm.py           Bedrock chat + embedding factories (and offline stand-ins)
       graph.py         LangGraph agent
-      prompts.py       versioned prompts
+      prompts.py       prompts (version is a hash of their text)
       text.py          tokenizer shared by keyword search and offline mode
   migrations/          Alembic migrations
   eval/
     dataset.jsonl      36 evaluation questions in 5 categories
     run_eval.py        evaluation runner and run-to-run comparison
     generate_dataset.py drafts questions from your own documents for review
+  constraints.txt      pinned dependency versions used by the Docker build
   tests/               offline test suite
 frontend/              React (Vite) chat interface
 sample_docs/           five sample company documents used by the eval set
 docker-compose.yml     Postgres, Qdrant, backend, frontend
+.github/workflows/     CI (tests, lint, frontend, Docker builds) and a nightly real-model eval
 ```
 
 ## Database migrations
@@ -106,3 +112,15 @@ conversation (`session_id`) and tagged with the prompt version. Token usage and 
 assistant message in PostgreSQL and shown in the UI.
 
 [Back to README](../README.md)
+
+## Operations and security notes
+
+- **Conversation ids are server-generated.** A `conversation_id` that is unknown or belongs to someone else returns `404`; clients cannot choose ids. A conversation is saved only when its first answer completes.
+- **Rate limiting** on `/api/auth/*` is in-process (per client IP). Behind several replicas, add a limit at the proxy as well.
+- **Migrations** take a Postgres advisory lock, so replicas starting together run them once. You can also set `RUN_MIGRATIONS=false` and run `alembic upgrade head` as a deploy step.
+- **Deleting a document** removes its vectors first. If that fails the document stays listed and the delete can be retried, so chunks are never left searchable without an owner.
+- **Uploads** are read in chunks and rejected as soon as they pass `MAX_UPLOAD_MB`. Accepted files are held in memory until indexed; a restart marks unfinished ones as failed.
+- **Tokens** are stored in the browser's `localStorage`, so an XSS bug could expose them. The nginx config sets a strict Content-Security-Policy; for higher-risk deployments, move to `HttpOnly` cookies.
+- **Prompt injection:** retrieved passages are marked as untrusted evidence in the answer prompt. This reduces, but cannot eliminate, the risk; keep uploads limited to trusted users.
+- **Docker:** the backend runs as a non-root user with a health check on `/api/health/ready`; Postgres and Qdrant are published to `127.0.0.1` only; dependency versions are pinned in `backend/constraints.txt` and Qdrant's image is pinned.
+- Not yet covered: OCR for scanned PDFs, chunks that span page boundaries, and a cache for full answers.
