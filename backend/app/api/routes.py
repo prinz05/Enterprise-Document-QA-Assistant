@@ -12,12 +12,12 @@ from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db, services
-from app.auth import DUMMY_HASH, create_token, current_user, hash_password, verify_password
+from app.auth import DUMMY_HASH, create_token, current_user, hash_password, invited_email, verify_password
 from app.config import Settings
 from app.rag.graph import RAGAgent
 from app.rag.loader import SUPPORTED_EXTENSIONS
 from app.rag.vectorstore import VectorIndex
-from app.ratelimit import auth_rate_limit
+from app.ratelimit import auth_rate_limit, chat_rate_limit, upload_rate_limit
 from app.schemas import (
     ChatRequest,
     ChatResponse,
@@ -27,6 +27,8 @@ from app.schemas import (
     DocumentUpdate,
     MessageOut,
     PasswordChange,
+    PublicConfig,
+    Registration,
     TokenOut,
     UserOut,
 )
@@ -64,6 +66,12 @@ async def health(settings: Settings = Depends(get_settings), index: VectorIndex 
     }
 
 
+@router.get("/config", response_model=PublicConfig)
+async def public_config(settings: Settings = Depends(get_settings)):
+    """What the sign-in screen needs before anyone is signed in."""
+    return PublicConfig(app_name=settings.app_name, allow_registration=settings.allow_registration)
+
+
 @router.get("/health/ready")
 async def ready(request: Request, index: VectorIndex = Depends(get_index)):
     """Readiness probe: succeeds only if Postgres and Qdrant answer."""
@@ -94,14 +102,22 @@ def _token_response(request: Request, user: db.User) -> TokenOut:
 
 @router.post("/auth/register", response_model=TokenOut, status_code=201, dependencies=[Depends(auth_rate_limit)])
 async def register(
-    body: Credentials,
+    body: Registration,
     request: Request,
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
-    if not settings.allow_registration:
-        raise HTTPException(403, "Registration is disabled")
     email = body.email.strip().lower()
+    if body.invite_token:
+        # An admin's invitation works even when open registration is off, but only for the invited address.
+        if invited_email(body.invite_token, request.app.state.jwt_secret) != email:
+            raise HTTPException(400, "This invitation is invalid, has expired, or is for a different email address")
+    else:
+        if not settings.allow_registration:
+            raise HTTPException(403, "Registration is by invitation only. Ask an administrator to invite you.")
+        domains = [d.lower().lstrip("@") for d in settings.allowed_email_domains]
+        if domains and email.rsplit("@", 1)[-1] not in domains:
+            raise HTTPException(403, f"Registration is limited to these email domains: {', '.join(domains)}")
     if await session.scalar(select(db.User).where(db.User.email == email)):
         raise HTTPException(409, "An account with this email already exists")
     user = db.User(email=email, password_hash=hash_password(body.password))
@@ -198,7 +214,12 @@ async def _spool_upload(f: UploadFile, name: str, max_mb: int, directory: Path) 
     return path
 
 
-@router.post("/documents", response_model=list[DocumentOut], status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/documents",
+    response_model=list[DocumentOut],
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(upload_rate_limit)],
+)
 async def upload_documents(
     request: Request,
     files: list[UploadFile],
@@ -210,6 +231,8 @@ async def upload_documents(
     settings: Settings = Depends(get_settings),
 ):
     """Accept the files and index them in the background; poll GET /documents for their status."""
+    if settings.max_files_per_upload and len(files) > settings.max_files_per_upload:
+        raise HTTPException(413, f"Upload at most {settings.max_files_per_upload} files at a time")
     names = [f.filename or "upload" for f in files]
     for name in names:
         if PurePath(name).suffix.lower() not in SUPPORTED_EXTENSIONS:
@@ -289,6 +312,12 @@ async def delete_document(
 
 
 # ---- chat --------------------------------------------------------------
+async def _enforce_token_budget(session: AsyncSession, user: db.User, settings: Settings) -> None:
+    budget = settings.daily_token_budget_per_user
+    if budget and await services.tokens_used_today(session, user.id) >= budget:
+        raise HTTPException(429, "You have reached today's usage limit. It resets at midnight UTC.")
+
+
 async def _check_conversation(session: AsyncSession, conversation_id: str | None, user: db.User) -> None:
     if conversation_id:
         conversation = await session.get(db.Conversation, conversation_id)
@@ -296,7 +325,7 @@ async def _check_conversation(session: AsyncSession, conversation_id: str | None
             raise HTTPException(404, "Conversation not found")
 
 
-@router.post("/chat", response_model=ChatResponse)
+@router.post("/chat", response_model=ChatResponse, dependencies=[Depends(chat_rate_limit)])
 async def chat(
     body: ChatRequest,
     user: db.User = Depends(current_user),
@@ -305,6 +334,7 @@ async def chat(
     settings: Settings = Depends(get_settings),
 ):
     await _check_conversation(session, body.conversation_id, user)
+    await _enforce_token_budget(session, user, settings)
     try:
         return await services.chat_turn(
             session,
@@ -322,7 +352,7 @@ def _sse(event: dict) -> str:
     return f"event: {event['type']}\ndata: {json.dumps(event, default=str)}\n\n"
 
 
-@router.post("/chat/stream")
+@router.post("/chat/stream", dependencies=[Depends(chat_rate_limit)])
 async def chat_stream(
     body: ChatRequest,
     request: Request,
@@ -333,6 +363,7 @@ async def chat_stream(
 ):
     """Server-Sent Events: ``conversation``, ``status``, ``token``, then ``done`` (or ``error``)."""
     await _check_conversation(session, body.conversation_id, user)
+    await _enforce_token_budget(session, user, settings)
 
     async def events() -> AsyncIterator[str]:
         # The session lives inside the generator: it must outlive the endpoint function.

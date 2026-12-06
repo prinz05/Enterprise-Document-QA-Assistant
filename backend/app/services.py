@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import db
@@ -32,6 +32,17 @@ INTERRUPTED_ERROR = "The server restarted while this file was processing. Please
 
 class ConversationNotFound(Exception):
     pass
+
+
+async def tokens_used_today(session: AsyncSession, user_id: str) -> int:
+    """Input + output tokens this user's answers have used since midnight UTC."""
+    midnight = _now().replace(hour=0, minute=0, second=0, microsecond=0)
+    total = await session.scalar(
+        select(func.coalesce(func.sum(db.Message.input_tokens + db.Message.output_tokens), 0))
+        .join(db.Conversation, db.Conversation.id == db.Message.conversation_id)
+        .where(db.Conversation.user_id == user_id, db.Message.created_at >= midnight)
+    )
+    return int(total or 0)
 
 
 async def create_documents(

@@ -8,6 +8,8 @@ export default function AdminPanel({ currentUser, onClose }) {
   const [documents, setDocuments] = useState([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [invite, setInvite] = useState(null); // { email, link, expires_in_hours }
 
   const load = useCallback(async () => {
     try {
@@ -98,6 +100,44 @@ export default function AdminPanel({ currentUser, onClose }) {
                 spent ({stats.input_tokens} in / {stats.output_tokens} out tokens)
               </span>
             </div>
+          </div>
+        )}
+
+        <h2>Invite someone</h2>
+        <form
+          className="invite-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError("");
+            setInvite(null);
+            try {
+              setInvite(await api.adminInvite(inviteEmail));
+              setInviteEmail("");
+            } catch (err) {
+              setError(err.message);
+            }
+          }}
+        >
+          <input
+            type="email"
+            placeholder="name@company.com"
+            aria-label="Email address to invite"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+            required
+          />
+          <button type="submit" className="primary">
+            Create invite link
+          </button>
+        </form>
+        {invite && (
+          <div className="notice" role="status">
+            Send this link to <strong>{invite.email}</strong> (works once they sign up, valid {invite.expires_in_hours}{" "}
+            hours):
+            <input className="invite-link" readOnly value={invite.link} onFocus={(e) => e.target.select()} />
+            <button type="button" className="tiny" onClick={() => navigator.clipboard?.writeText(invite.link)}>
+              Copy link
+            </button>
           </div>
         )}
 

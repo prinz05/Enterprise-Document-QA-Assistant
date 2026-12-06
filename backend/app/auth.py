@@ -69,9 +69,27 @@ def decode_token(token: str, secret: str) -> tuple[str, int] | None:
     """The (user id, session version) of a valid token, or None. Tokens without ``sv`` count as version 0."""
     try:
         payload = jwt.decode(token, secret, algorithms=[_ALGORITHM])
+        if "purpose" in payload:  # invitations and other special-purpose tokens never sign anyone in
+            return None
         return payload["sub"], int(payload.get("sv", 0))
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
+
+
+def create_invite_token(email: str, secret: str, expire_hours: int) -> str:
+    """A signed, email-bound invitation. It is not a sign-in token: ``purpose`` keeps the two apart."""
+    now = datetime.now(UTC)
+    payload = {"sub": email, "purpose": "invite", "iat": now, "exp": now + timedelta(hours=expire_hours)}
+    return jwt.encode(payload, secret, algorithm=_ALGORITHM)
+
+
+def invited_email(token: str, secret: str) -> str | None:
+    """The email an invitation was issued for, or None if it is invalid, expired or not an invitation."""
+    try:
+        payload = jwt.decode(token, secret, algorithms=[_ALGORITHM])
+    except jwt.PyJWTError:
+        return None
+    return payload.get("sub") if payload.get("purpose") == "invite" else None
 
 
 async def current_user(

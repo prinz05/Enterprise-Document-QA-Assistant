@@ -56,6 +56,18 @@ class Settings(BaseSettings):
     admin_password: str | None = None
     # Max login/register attempts per client IP per minute (0 disables the limit).
     auth_rate_limit_per_minute: int = 20
+    # Per signed-in user. Every question costs model calls, so these protect your bill. 0 disables a limit.
+    chat_rate_limit_per_minute: int = 20
+    upload_rate_limit_per_hour: int = 30
+    max_files_per_upload: int = 20
+    # Most tokens (input + output) one user may use per UTC day. 0 = unlimited.
+    daily_token_budget_per_user: int = 0
+    # Only these email domains may register themselves (empty = any). Invited emails are exempt.
+    allowed_email_domains: list[str] = []
+    # Invitation links created by admins stay valid this long.
+    invite_expire_hours: int = 168
+    # Public address of the web app, used in links (invitations, and later emails).
+    app_base_url: str = "http://localhost:3000"
 
     # --- RAG tuning -------------------------------------------------------
     chunk_size: int = 1000

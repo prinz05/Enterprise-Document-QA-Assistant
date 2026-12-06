@@ -68,7 +68,10 @@ async function chatStream(question, conversationId, onEvent, signal) {
 }
 
 export const api = {
-  register: (email, password) => request("/api/auth/register", json("POST", { email, password })),
+  publicConfig: () => request("/api/config"),
+  register: (email, password, invite_token) =>
+    request("/api/auth/register", json("POST", { email, password, ...(invite_token ? { invite_token } : {}) })),
+  adminInvite: (email) => request("/api/admin/invites", json("POST", { email })),
   login: (email, password) => request("/api/auth/login", json("POST", { email, password })),
   me: () => request("/api/auth/me"),
 

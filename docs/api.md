@@ -5,6 +5,7 @@ Endpoints under `/api/admin` need an admin account (`403` otherwise). All endpoi
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/api/auth/register` | `{email, password}` → token and user (can be disabled with `ALLOW_REGISTRATION=false`) |
+| `GET` | `/api/config` | Public: `{app_name, allow_registration}` for the sign-in screen |
 | `POST` | `/api/auth/login` | `{email, password}` → token and user |
 | `GET` | `/api/auth/me` | The signed-in user |
 | `POST` | `/api/auth/logout-all` | Ends every sign-in of your account, including this one (`204`) |
@@ -56,6 +57,7 @@ Admins see account and document **metadata** only: never other users' conversati
 | `GET` | `/api/admin/stats` | User, document, conversation and message counts; total tokens and cost |
 | `GET` | `/api/admin/users` | All users with document and conversation counts (`limit` ≤ 500, `offset`) |
 | `PATCH` | `/api/admin/users/{id}` | `{is_active?, is_admin?}`: disable/enable an account, grant/revoke admin |
+| `POST` | `/api/admin/invites` | `{email}` → `{link, expires_in_hours}`: a sign-up link for that address, valid even when registration is closed |
 | `POST` | `/api/admin/users/{id}/reset-password` | `{password}`: set a new password (min 8 characters) |
 | `DELETE` | `/api/admin/users/{id}` | Delete the account with its documents, vectors and conversations |
 | `GET` | `/api/admin/documents` | Every document's metadata, with owner |

@@ -43,6 +43,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.sessionmaker = sessionmaker
         app.state.index = index
         app.state.auth_limiter = RateLimiter(settings.auth_rate_limit_per_minute)
+        app.state.chat_limiter = RateLimiter(
+            settings.chat_rate_limit_per_minute, 60, "You are asking questions too quickly. Please wait a moment."
+        )
+        app.state.upload_limiter = RateLimiter(
+            settings.upload_rate_limit_per_hour, 3600, "Too many uploads. Please try again later."
+        )
         app.state.jwt_secret = resolve_jwt_secret(settings.jwt_secret)
         # Index at most two uploads at a time so a bulk upload can't starve chat requests.
         app.state.ingest_semaphore = asyncio.Semaphore(2)

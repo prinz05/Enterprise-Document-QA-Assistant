@@ -7,15 +7,24 @@ with the acting admin and the target, and shows up in the request-id-tagged logs
 import asyncio
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
-from app.api.routes import get_index, get_session
-from app.auth import hash_password, require_admin
+from app.api.routes import get_index, get_session, get_settings
+from app.auth import create_invite_token, hash_password, require_admin
+from app.config import Settings
 from app.rag.vectorstore import VectorIndex
-from app.schemas import AdminStats, AdminUserOut, AdminUserUpdate, DocumentOut, PasswordReset
+from app.schemas import (
+    AdminStats,
+    AdminUserOut,
+    AdminUserUpdate,
+    DocumentOut,
+    InviteOut,
+    InviteRequest,
+    PasswordReset,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -31,6 +40,27 @@ async def _get_user(session: AsyncSession, user_id: str) -> db.User:
 def _not_self(admin: db.User, target: db.User, action: str) -> None:
     if admin.id == target.id:
         raise HTTPException(400, f"You can't {action} your own account. Ask another admin.")
+
+
+@router.post("/invites", response_model=InviteOut, status_code=201)
+async def invite_user(
+    body: InviteRequest,
+    request: Request,
+    admin: db.User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    """Create a sign-up link for one email address. It works even when open registration is off."""
+    email = body.email.strip().lower()
+    if await session.scalar(select(db.User.id).where(db.User.email == email)):
+        raise HTTPException(409, "That email already has an account")
+    token = create_invite_token(email, request.app.state.jwt_secret, settings.invite_expire_hours)
+    logger.info("ADMIN %s invited %s", admin.email, email)
+    return InviteOut(
+        email=email,
+        link=f"{settings.app_base_url.rstrip('/')}/?invite={token}",
+        expires_in_hours=settings.invite_expire_hours,
+    )
 
 
 @router.get("/stats", response_model=AdminStats)

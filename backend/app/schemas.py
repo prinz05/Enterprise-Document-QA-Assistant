@@ -84,6 +84,25 @@ class Credentials(BaseModel):
     password: str = Field(min_length=8, max_length=200)
 
 
+class Registration(Credentials):
+    invite_token: str | None = None
+
+
+class InviteRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class InviteOut(BaseModel):
+    email: str
+    link: str
+    expires_in_hours: int
+
+
+class PublicConfig(BaseModel):
+    app_name: str
+    allow_registration: bool
+
+
 class PasswordChange(BaseModel):
     current_password: str = Field(min_length=1, max_length=200)
     new_password: str = Field(min_length=8, max_length=200)
