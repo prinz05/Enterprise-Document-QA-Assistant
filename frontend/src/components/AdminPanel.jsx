@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
-
-const dollars = (n) => `$${(n ?? 0).toFixed(4)}`;
+import { money } from "../format.js";
 
 export default function AdminPanel({ currentUser, onClose }) {
   const [stats, setStats] = useState(null);
@@ -94,7 +93,7 @@ export default function AdminPanel({ currentUser, onClose }) {
               <span>conversations, {stats.messages} messages</span>
             </div>
             <div>
-              <strong>{dollars(stats.cost_usd)}</strong>
+              <strong>{money(stats.cost_usd)}</strong>
               <span>
                 spent ({stats.input_tokens} in / {stats.output_tokens} out tokens)
               </span>

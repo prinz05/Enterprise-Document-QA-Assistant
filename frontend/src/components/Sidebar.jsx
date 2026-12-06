@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { firstName } from "../format.js";
 
 function DocumentItem({ doc, isOwner, onDelete, onSetVisibility }) {
   const shared = doc.visibility === "shared";
@@ -74,9 +75,7 @@ export default function Sidebar({
   return (
     <aside className="sidebar">
       <div className="account">
-        <span className="muted" title={user.email}>
-          {user.email}
-        </span>
+        <span className="muted">{firstName(user.email)}</span>
         <div className="account-actions">
           <button className="link" onClick={onChangePassword}>
             Password
