@@ -71,6 +71,7 @@ export const api = {
   publicConfig: () => request("/api/config"),
   register: (email, password, invite_token) =>
     request("/api/auth/register", json("POST", { email, password, ...(invite_token ? { invite_token } : {}) })),
+  inviteDetails: (token) => request(`/api/auth/invite?token=${encodeURIComponent(token)}`),
   verifyEmail: (token) => request("/api/auth/verify-email", json("POST", { token })),
   resendVerification: (email) => request("/api/auth/resend-verification", json("POST", { email })),
   forgotPassword: (email) => request("/api/auth/forgot-password", json("POST", { email })),

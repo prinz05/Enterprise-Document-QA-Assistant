@@ -12,16 +12,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import db, services
+from app import db, linktokens, services
 from app.auth import (
     DUMMY_HASH,
-    create_purpose_token,
     create_token,
     current_user,
     hash_password,
-    invited_email,
-    password_fingerprint,
-    read_purpose_token,
     verify_password,
 )
 from app.config import Settings
@@ -125,7 +121,8 @@ async def register(
     email = body.email.strip().lower()
     if body.invite_token:
         # An admin's invitation works even when open registration is off, but only for the invited address.
-        if invited_email(body.invite_token, request.app.state.jwt_secret) != email:
+        invite = await linktokens.lookup(session, body.invite_token, "invite")
+        if invite is None or invite.subject != email:
             raise HTTPException(400, "This invitation is invalid, has expired, or is for a different email address")
     else:
         if not settings.allow_registration:
@@ -148,6 +145,10 @@ async def register(
     user = db.User(email=email, password_hash=password_hash)  # invited addresses count as verified
     session.add(user)
     await session.commit()
+    if body.invite_token:
+        invite = await linktokens.lookup(session, body.invite_token, "invite")
+        if invite:
+            await linktokens.use_up(session, invite)
     return _token_response(request, user)
 
 
@@ -193,9 +194,10 @@ async def _send_verification(app, user_id: str, email: str) -> None:
     settings: Settings = app.state.settings
     if not _may_send_email(app, email):
         return
-    token = create_purpose_token(
-        user_id, "verify", app.state.jwt_secret, timedelta(hours=settings.verify_expire_hours), email=email
-    )
+    async with app.state.sessionmaker() as session:
+        token = await linktokens.issue(
+            session, "verify", user_id, timedelta(hours=settings.verify_expire_hours), extra=email
+        )
     link = f"{settings.app_base_url.rstrip('/')}/?verify={token}"
     await app.state.mailer.send(
         email,
@@ -209,13 +211,14 @@ async def _send_reset(app, user_id: str, email: str, password_hash: str) -> None
     settings: Settings = app.state.settings
     if not _may_send_email(app, email):
         return
-    token = create_purpose_token(
-        user_id,
-        "reset",
-        app.state.jwt_secret,
-        timedelta(minutes=settings.reset_expire_minutes),
-        ph=password_fingerprint(password_hash),
-    )
+    async with app.state.sessionmaker() as session:
+        token = await linktokens.issue(
+            session,
+            "reset",
+            user_id,
+            timedelta(minutes=settings.reset_expire_minutes),
+            extra=linktokens.password_fingerprint(password_hash),
+        )
     link = f"{settings.app_base_url.rstrip('/')}/?reset={token}"
     await app.state.mailer.send(
         email,
@@ -225,19 +228,29 @@ async def _send_reset(app, user_id: str, email: str, password_hash: str) -> None
     )
 
 
+@router.get("/auth/invite", dependencies=[Depends(auth_rate_limit)])
+async def invite_details(token: str = Query(max_length=200), session: AsyncSession = Depends(get_session)):
+    """Which address an invitation is for, so the sign-up form can fill it in."""
+    record = await linktokens.lookup(session, token, "invite")
+    if record is None:
+        raise HTTPException(404, "This invitation is invalid or has expired")
+    return {"email": record.subject}
+
+
 @router.post("/auth/verify-email", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
 async def verify_email(
     body: TokenRequest, request: Request, session: AsyncSession = Depends(get_session)
 ):
     """Confirm an email address from the emailed link; signs the user in."""
-    claims = read_purpose_token(body.token, request.app.state.jwt_secret, "verify")
-    user = await session.get(db.User, claims["sub"]) if claims else None
-    if user is None or claims is None or user.email != claims.get("email"):
+    record = await linktokens.lookup(session, body.token, "verify")
+    user = await session.get(db.User, record.subject) if record else None
+    if user is None or record is None or user.email != record.extra:
         raise HTTPException(400, "This verification link is invalid or has expired")
     if not user.is_active:
         raise HTTPException(403, "This account has been disabled")
     user.email_verified = True
     await session.commit()
+    await linktokens.use_up(session, record)
     return _token_response(request, user)
 
 
@@ -274,9 +287,9 @@ async def reset_password(
     body: ResetConfirm, request: Request, session: AsyncSession = Depends(get_session)
 ):
     """Choose a new password with the emailed link. The link works once; every other sign-in ends."""
-    claims = read_purpose_token(body.token, request.app.state.jwt_secret, "reset")
-    user = await session.get(db.User, claims["sub"]) if claims else None
-    if user is None or claims is None or claims.get("ph") != password_fingerprint(user.password_hash):
+    record = await linktokens.lookup(session, body.token, "reset")
+    user = await session.get(db.User, record.subject) if record else None
+    if user is None or record is None or record.extra != linktokens.password_fingerprint(user.password_hash):
         raise HTTPException(400, "This reset link is invalid, has expired, or was already used")
     if not user.is_active:
         raise HTTPException(403, "This account has been disabled")
@@ -284,6 +297,7 @@ async def reset_password(
     user.session_version += 1
     user.email_verified = True  # they just proved they control the inbox
     await session.commit()
+    await linktokens.use_up(session, record)
     logger.info("User %s reset their password by email", user.email)
     return _token_response(request, user)
 

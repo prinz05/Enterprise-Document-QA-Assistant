@@ -6,14 +6,15 @@ with the acting admin and the target, and shows up in the request-id-tagged logs
 
 import asyncio
 import logging
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import db
+from app import db, linktokens
 from app.api.routes import get_index, get_session, get_settings
-from app.auth import create_invite_token, hash_password, require_admin
+from app.auth import hash_password, require_admin
 from app.config import Settings
 from app.rag.vectorstore import VectorIndex
 from app.schemas import (
@@ -54,7 +55,7 @@ async def invite_user(
     email = body.email.strip().lower()
     if await session.scalar(select(db.User.id).where(db.User.email == email)):
         raise HTTPException(409, "That email already has an account")
-    token = create_invite_token(email, request.app.state.jwt_secret, settings.invite_expire_hours)
+    token = await linktokens.issue(session, "invite", email, timedelta(hours=settings.invite_expire_hours))
     logger.info("ADMIN %s invited %s", admin.email, email)
     return InviteOut(
         email=email,

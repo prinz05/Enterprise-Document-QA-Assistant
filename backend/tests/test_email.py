@@ -5,15 +5,17 @@ import re
 import smtplib
 from datetime import timedelta
 
-import jwt
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
-from app.auth import create_purpose_token, create_token
+from app import db
+from app.auth import create_token
 from app.config import Settings
 from app.mailer import ConsoleMailer, NullMailer, SmtpMailer, get_mailer
 from app.main import create_app
 from tests.conftest import make_settings, register
+from tests.linkhelp import issue_token
 
 SECRET = "test-secret-that-is-at-least-32-bytes-long"
 PASSWORD = "correct-horse"
@@ -30,7 +32,7 @@ class CaptureMailer:
         """The token from the most recent email to ``to``."""
         bodies = [b for t, _, b in self.sent if t == to]
         assert bodies, f"no email was sent to {to}"
-        return re.search(rf"[?&]{param}=([\w.\-]+)", bodies[-1]).group(1)
+        return re.search(rf"[?&]{param}=([\w\-]+)", bodies[-1]).group(1)
 
 
 @pytest.fixture
@@ -86,19 +88,29 @@ def test_sign_up_answers_are_identical_for_new_and_existing_emails(verifying):
 def test_verification_links_are_bound_to_the_address_and_expire(verifying):
     sign_up(verifying)
     good = verifying.mailer.link("new@example.com", "verify")
-    uid = jwt.decode(good, SECRET, algorithms=["HS256"])["sub"]
+    assert len(good) < 40  # short enough to read and paste
+    async def user_id():
+        engine = db.make_engine(verifying.app.state.settings.database_url)
+        async with db.make_sessionmaker(engine)() as s:
+            found = await s.scalar(select(db.User.id).where(db.User.email == "new@example.com"))
+        await engine.dispose()
+        return found
+
+    uid = asyncio.run(user_id())
     hour = timedelta(hours=1)
     bad_tokens = [
-        create_purpose_token(uid, "verify", SECRET, hour, email="someone-else@example.com"),  # wrong address
-        create_purpose_token(uid, "verify", SECRET, -hour, email="new@example.com"),  # expired
-        create_purpose_token(uid, "reset", SECRET, hour, email="new@example.com"),  # a different kind of link
+        issue_token(verifying, "verify", uid, hour, extra="someone-else@example.com"),  # wrong address
+        issue_token(verifying, "verify", uid, -hour, extra="new@example.com"),  # expired
+        issue_token(verifying, "reset", uid, hour, extra="new@example.com"),  # a different kind of link
         create_token(uid, SECRET, 5),  # a sign-in token
         "garbage",
     ]
     for bad in bad_tokens:
         assert verifying.post("/api/auth/verify-email", json={"token": bad}).status_code == 400
     assert login(verifying).status_code == 403  # still unverified
-    assert verifying.post("/api/auth/verify-email", json={"token": good}).status_code == 200
+    # (issuing a token replaced the real link, so request a fresh one)
+    verifying.post("/api/auth/resend-verification", json={"email": "new@example.com"})
+    assert verifying.mailer.link("new@example.com", "verify") != good
 
 
 def test_resend_verification_is_generic(verifying):
@@ -111,11 +123,9 @@ def test_resend_verification_is_generic(verifying):
 
 
 def test_invited_users_do_not_need_to_verify(tmp_path):
-    from app.auth import create_invite_token
-
     settings = make_settings(tmp_path, require_email_verification=True, allow_registration=False)
     with TestClient(create_app(settings)) as c:
-        token = create_invite_token("guest@example.com", SECRET, 1)
+        token = issue_token(c, "invite", "guest@example.com")
         body = {"email": "guest@example.com", "password": PASSWORD, "invite_token": token}
         r = c.post("/api/auth/register", json=body)
         assert r.status_code == 201 and r.json()["access_token"]
@@ -162,15 +172,21 @@ def test_other_kinds_of_token_cannot_reset_a_password(mail):
     uid = mail.get("/api/auth/me", headers=alice).json()["id"]
     wrong = [
         create_token(uid, SECRET, 5),
-        create_purpose_token(uid, "verify", SECRET, timedelta(hours=1), email="alice@example.com"),
-        create_purpose_token(uid, "reset", SECRET, timedelta(minutes=-1), ph="whatever"),
-        create_purpose_token(uid, "reset", SECRET, timedelta(hours=1), ph="not-the-fingerprint"),
+        issue_token(mail, "verify", uid, extra="alice@example.com"),
+        issue_token(mail, "reset", uid, -timedelta(minutes=1), extra="whatever"),
+        issue_token(mail, "reset", uid, extra="not-the-fingerprint"),
         "garbage",
     ]
     for token in wrong:
         r = mail.post("/api/auth/reset-password", json={"token": token, "new_password": "a-brand-new-pass"})
         assert r.status_code == 400, token
     assert login(mail, "alice@example.com").status_code == 200  # untouched
+
+
+def test_reset_links_are_short(mail):
+    register(mail, "alice@example.com")
+    mail.post("/api/auth/forgot-password", json={"email": "alice@example.com"})
+    assert len(mail.mailer.link("alice@example.com", "reset")) < 40
 
 
 def test_reset_password_still_enforces_password_length(mail):

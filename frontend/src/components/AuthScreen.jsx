@@ -1,20 +1,33 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
-import { readInvite, readLinkToken } from "../invite.js";
+import { readLinkToken } from "../invite.js";
 import PasswordField from "./PasswordField.jsx";
 
 export default function AuthScreen({ onSignedIn }) {
-  const [invite] = useState(() => readInvite(window.location.search));
+  const [inviteToken] = useState(() => readLinkToken(window.location.search, "invite"));
+  const invite = inviteToken ? { token: inviteToken } : null;
   const [verifyToken] = useState(() => readLinkToken(window.location.search, "verify"));
   const [resetToken] = useState(() => readLinkToken(window.location.search, "reset"));
   const [mode, setMode] = useState(resetToken ? "reset" : invite ? "register" : "login");
-  const [email, setEmail] = useState(invite?.email ?? "");
+  const [email, setEmail] = useState("");
+  const [lockedEmail, setLockedEmail] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [allowRegistration, setAllowRegistration] = useState(true);
   const isLogin = mode === "login";
+
+  useEffect(() => {
+    if (!inviteToken) return;
+    api
+      .inviteDetails(inviteToken)
+      .then((d) => {
+        setEmail(d.email);
+        setLockedEmail(true);
+      })
+      .catch((err) => setError(err.message));
+  }, [inviteToken]);
 
   useEffect(() => {
     if (!verifyToken) return;
@@ -88,7 +101,7 @@ export default function AuthScreen({ onSignedIn }) {
             type="email"
             autoComplete="email"
             value={email}
-            readOnly={!isLogin && Boolean(invite?.email)}
+            readOnly={!isLogin && lockedEmail}
             onChange={(e) => setEmail(e.target.value)}
             required
           />

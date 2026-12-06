@@ -6,6 +6,7 @@ Endpoints under `/api/admin` need an admin account (`403` otherwise). All endpoi
 |---|---|---|
 | `POST` | `/api/auth/register` | `{email, password}` → token and user (can be disabled with `ALLOW_REGISTRATION=false`) |
 | `GET` | `/api/config` | Public: `{app_name, allow_registration}` for the sign-in screen |
+| `GET` | `/api/auth/invite?token=` | The address an invitation is for (`404` if invalid or expired) |
 | `POST` | `/api/auth/verify-email` | `{token}` from the emailed link: confirms the address, returns a sign-in token |
 | `POST` | `/api/auth/resend-verification` | `{email}`: always `202` |
 | `POST` | `/api/auth/forgot-password` | `{email}`: always `202`, emails a one-time reset link only if the account exists |

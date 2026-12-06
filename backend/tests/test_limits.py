@@ -1,14 +1,15 @@
 """Per-user limits, the daily token budget, invitations and the email domain allowlist."""
 
+from datetime import timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app import db
-from app.auth import create_invite_token, invited_email
 from app.main import create_app
 from tests.conftest import make_settings, register, upload
+from tests.linkhelp import issue_token
 
-SECRET = "test-secret-that-is-at-least-32-bytes-long"
 ADMIN = ("boss@example.com", "admin-password-1")
 
 
@@ -96,8 +97,8 @@ def test_budget_is_per_user(tmp_path):
 
 
 # ---- invitations ---------------------------------------------------------
-def invite_token(email, hours=1):
-    return create_invite_token(email, SECRET, hours)
+def invite_token(client, email, hours=1):
+    return issue_token(client, "invite", email, timedelta(hours=hours))
 
 
 def sign_up(client, email, token=None, password="correct-horse"):
@@ -111,29 +112,40 @@ def test_invitations_work_when_registration_is_closed(tmp_path):
     with app_client(tmp_path, allow_registration=False) as c:
         closed = sign_up(c, "new@example.com")
         assert closed.status_code == 403 and "invitation" in closed.json()["detail"]
-        assert sign_up(c, "new@example.com", invite_token("new@example.com")).status_code == 201
+        assert sign_up(c, "new@example.com", invite_token(c, "new@example.com")).status_code == 201
 
 
 def test_an_invitation_only_works_for_its_own_email(tmp_path):
     with app_client(tmp_path, allow_registration=False) as c:
-        r = sign_up(c, "someone-else@example.com", invite_token("new@example.com"))
+        r = sign_up(c, "someone-else@example.com", invite_token(c, "new@example.com"))
         assert r.status_code == 400 and "different email" in r.json()["detail"]
 
 
-def test_expired_and_forged_invitations_are_rejected(tmp_path):
+def test_expired_and_made_up_invitations_are_rejected(tmp_path):
     with app_client(tmp_path, allow_registration=False) as c:
-        assert sign_up(c, "new@example.com", invite_token("new@example.com", hours=-1)).status_code == 400
-        forged = create_invite_token("new@example.com", "another-secret-that-is-long-enough-1234", 1)
-        assert sign_up(c, "new@example.com", forged).status_code == 400
+        assert sign_up(c, "new@example.com", invite_token(c, "new@example.com", hours=-1)).status_code == 400
         assert sign_up(c, "new@example.com", "garbage").status_code == 400
 
 
-def test_sign_in_tokens_are_not_invitations_and_vice_versa(tmp_path):
+def test_an_invitation_works_only_once(tmp_path):
+    with app_client(tmp_path, allow_registration=False) as c:
+        token = invite_token(c, "new@example.com")
+        assert sign_up(c, "new@example.com", token).status_code == 201
+        assert sign_up(c, "new@example.com", token).status_code == 400
+
+
+def test_invitation_links_are_short_and_reveal_their_address(tmp_path):
+    with app_client(tmp_path, allow_registration=False) as c:
+        token = invite_token(c, "new@example.com")
+        assert len(token) < 40
+        assert c.get("/api/auth/invite", params={"token": token}).json() == {"email": "new@example.com"}
+        assert c.get("/api/auth/invite", params={"token": "nope"}).status_code == 404
+
+
+def test_invitations_are_not_sign_in_tokens(tmp_path):
     with app_client(tmp_path) as c:
-        alice = register(c, "alice@example.com")
-        sign_in_token = alice["Authorization"].split()[1]
-        assert invited_email(sign_in_token, SECRET) is None
-        invitation = {"Authorization": f"Bearer {invite_token('alice@example.com')}"}
+        register(c, "alice@example.com")
+        invitation = {"Authorization": f"Bearer {invite_token(c, 'alice@example.com')}"}
         assert c.get("/api/auth/me", headers=invitation).status_code == 401
 
 
@@ -144,7 +156,8 @@ def test_admins_create_invitation_links(tmp_path):
         r = c.post("/api/admin/invites", json={"email": "New@Example.com"}, headers=admin)
         assert r.status_code == 201
         body = r.json()
-        assert body["email"] == "new@example.com" and body["link"].startswith("http://localhost:3000/?invite=")
+        assert body["email"] == "new@example.com"
+        assert body["link"].startswith("http://localhost:3000/?invite=") and len(body["link"]) < 80
         token = body["link"].split("invite=")[1]
         assert sign_up(c, "new@example.com", token).status_code == 201
         assert c.post("/api/admin/invites", json={"email": "new@example.com"}, headers=admin).status_code == 409
@@ -163,7 +176,7 @@ def test_only_allowed_domains_can_register(tmp_path, email, status):
 
 def test_invited_emails_are_exempt_from_the_domain_list(tmp_path):
     with app_client(tmp_path, allowed_email_domains=["corp.com"]) as c:
-        assert sign_up(c, "guest@gmail.com", invite_token("guest@gmail.com")).status_code == 201
+        assert sign_up(c, "guest@gmail.com", invite_token(c, "guest@gmail.com")).status_code == 201
 
 
 def test_public_config_tells_the_login_screen_whether_sign_up_is_open(tmp_path):

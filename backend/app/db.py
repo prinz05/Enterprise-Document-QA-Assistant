@@ -45,6 +45,19 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class LinkToken(Base):
+    """A single-use emailed link (verify / reset / invite). Only the hash of the token is stored."""
+
+    __tablename__ = "link_tokens"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    purpose: Mapped[str] = mapped_column(String(20), index=True)
+    # user id for verify/reset, the invited email for invitations
+    subject: Mapped[str] = mapped_column(String(320), index=True)
+    extra: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Conversation(Base):
     __tablename__ = "conversations"
 

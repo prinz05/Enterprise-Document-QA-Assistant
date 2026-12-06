@@ -76,43 +76,6 @@ def decode_token(token: str, secret: str) -> tuple[str, int] | None:
         return None
 
 
-def create_purpose_token(subject: str, purpose: str, secret: str, lifetime: timedelta, **claims: str) -> str:
-    """A short-lived signed token for one purpose ("verify", "reset"). Never accepted as a sign-in token."""
-    now = datetime.now(UTC)
-    payload = {"sub": subject, "purpose": purpose, "iat": now, "exp": now + lifetime, **claims}
-    return jwt.encode(payload, secret, algorithm=_ALGORITHM)
-
-
-def read_purpose_token(token: str, secret: str, purpose: str) -> dict | None:
-    """The token's claims if it is valid, unexpired and meant for ``purpose``; otherwise None."""
-    try:
-        payload = jwt.decode(token, secret, algorithms=[_ALGORITHM])
-    except jwt.PyJWTError:
-        return None
-    return payload if payload.get("purpose") == purpose else None
-
-
-def password_fingerprint(password_hash: str) -> str:
-    """Ties a reset token to the password it was issued for, so it stops working once the password changes."""
-    return hashlib.sha256(password_hash.encode()).hexdigest()[:16]
-
-
-def create_invite_token(email: str, secret: str, expire_hours: int) -> str:
-    """A signed, email-bound invitation. It is not a sign-in token: ``purpose`` keeps the two apart."""
-    now = datetime.now(UTC)
-    payload = {"sub": email, "purpose": "invite", "iat": now, "exp": now + timedelta(hours=expire_hours)}
-    return jwt.encode(payload, secret, algorithm=_ALGORITHM)
-
-
-def invited_email(token: str, secret: str) -> str | None:
-    """The email an invitation was issued for, or None if it is invalid, expired or not an invitation."""
-    try:
-        payload = jwt.decode(token, secret, algorithms=[_ALGORITHM])
-    except jwt.PyJWTError:
-        return None
-    return payload.get("sub") if payload.get("purpose") == "invite" else None
-
-
 async def current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
