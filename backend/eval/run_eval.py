@@ -70,6 +70,44 @@ def load_dataset(path: Path, include_unreviewed: bool = False) -> list[dict]:
     return kept
 
 
+def sample_items(items: list[dict], limit: int | None) -> list[dict]:
+    """The first ``limit`` items, taking one category at a time so a small run still covers every kind of question."""
+    if not limit or limit >= len(items):
+        return items
+    by_category: dict[str, list[dict]] = {}
+    for item in items:
+        by_category.setdefault(item.get("category", "other"), []).append(item)
+    picked: list[dict] = []
+    while len(picked) < limit and any(by_category.values()):
+        for queue in by_category.values():
+            if queue and len(picked) < limit:
+                picked.append(queue.pop(0))
+    return picked
+
+
+async def preflight(settings: Settings) -> None:
+    """Make one tiny embedding call and one tiny chat call, so bad credentials, model access or model ids
+    fail now with a readable message instead of 36 questions into a run."""
+    try:
+        vector = await asyncio.to_thread(get_embeddings(settings).embed_query, "connection check")
+        if len(vector) != settings.embedding_dim:
+            raise SystemExit(
+                f"The embedding model returned {len(vector)} numbers per text "
+                f"but EMBEDDING_DIM={settings.embedding_dim}. "
+                "Set EMBEDDING_DIM to match the model."
+            )
+        await get_chat_model(settings).ainvoke("Reply with the single word OK.")
+    except SystemExit:
+        raise
+    except Exception as exc:  # noqa: BLE001 - any failure here means the setup is wrong
+        raise SystemExit(
+            f"Could not reach Bedrock: {type(exc).__name__}: {exc}\n"
+            "Check: AWS credentials and AWS_REGION, that the models are enabled under Bedrock > Model access, "
+            "and that BEDROCK_CHAT_MODEL_ID / BEDROCK_EMBEDDING_MODEL_ID are valid in this region."
+        ) from exc
+    print("Bedrock connection check passed.")
+
+
 async def ingest_folder(index: VectorIndex, settings: Settings, folder: Path) -> int:
     total = 0
     for path in sorted(folder.iterdir()):
@@ -144,6 +182,9 @@ async def evaluate(args: argparse.Namespace) -> dict:
     settings = get_settings().model_copy(update=overrides)
     configure_langfuse(settings)
 
+    if settings.llm_provider == "bedrock":
+        await preflight(settings)
+
     index = VectorIndex(settings, get_embeddings(settings))
     if not args.skip_ingest:
         n = await ingest_folder(index, settings, Path(args.docs))
@@ -160,7 +201,9 @@ async def evaluate(args: argparse.Namespace) -> dict:
         rerank_candidates=settings.rerank_candidates,
     )
 
-    items = load_dataset(Path(args.dataset), args.include_unreviewed)
+    items = sample_items(load_dataset(Path(args.dataset), args.include_unreviewed), args.limit)
+    if args.limit:
+        print(f"Running {len(items)} of the questions (--limit {args.limit}).")
     rows = []
     for item in items:
         config, usage_cb = build_run_config(
@@ -312,6 +355,7 @@ def main() -> None:
     parser.add_argument("--rerank", choices=["none", "bedrock", "lexical"], help="override rerank_provider")
     parser.add_argument("--qdrant-url", help="use an existing Qdrant instead of an in-memory one")
     parser.add_argument("--skip-ingest", action="store_true", help="don't index --docs (use with --qdrant-url)")
+    parser.add_argument("--limit", type=int, help="run only this many questions, spread across categories")
     parser.add_argument("--compare", help="label of a previous run to compare against")
     parser.add_argument("--include-unreviewed", action="store_true", help="also run generated, unreviewed items")
     args = parser.parse_args()

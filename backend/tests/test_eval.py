@@ -4,7 +4,7 @@ import json
 from collections import Counter
 
 from eval.generate_dataset import load_chunks, parse_reply
-from eval.run_eval import DEFAULT_DATASET, load_dataset, summarize
+from eval.run_eval import DEFAULT_DATASET, load_dataset, sample_items, summarize
 from tests.conftest import SAMPLE_DOCS
 
 
@@ -64,3 +64,16 @@ def test_generator_loads_passages_from_a_folder():
     chunks = load_chunks(SAMPLE_DOCS, chunk_size=600, chunk_overlap=50)
     assert {c.metadata["source"] for c in chunks} == {p.name for p in SAMPLE_DOCS.glob("*.md")}
     assert all(len(c.page_content) >= 200 for c in chunks)
+
+
+def test_a_small_limit_still_covers_every_category():
+    items = load_dataset(DEFAULT_DATASET)
+    picked = sample_items(items, 5)
+    assert len(picked) == 5
+    assert {i["category"] for i in picked} == {i["category"] for i in items}  # one of each of the five kinds
+
+
+def test_limit_zero_or_too_large_keeps_everything():
+    items = load_dataset(DEFAULT_DATASET)
+    assert sample_items(items, None) == items
+    assert sample_items(items, 1000) == items

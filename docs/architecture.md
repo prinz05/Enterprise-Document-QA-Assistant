@@ -61,9 +61,12 @@ interrupted by a server restart are marked `failed` on startup.
 backend/
   app/
     main.py            FastAPI app + lifespan wiring
-    api/routes.py      REST + streaming endpoints
+    api/routes.py      REST + streaming endpoints (sign-in, documents, chat)
+    api/admin.py       admin endpoints: users, invitations, documents, audit log
     auth.py            password hashing (scrypt) and JWT sign-in
-    ratelimit.py       per-IP rate limiter for the sign-in endpoints
+    ratelimit.py       in-process rate limiters (per IP for sign-in, per user for chat and uploads)
+    linktokens.py      short single-use tokens for emailed links
+    mailer.py          console / SMTP / no-op email sending
     logging_setup.py   text/JSON logging with a request id per request
     services.py        background ingestion and chat-turn logic
     db.py              SQLAlchemy async models

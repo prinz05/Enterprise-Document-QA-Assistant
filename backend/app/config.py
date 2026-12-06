@@ -135,6 +135,8 @@ class Settings(BaseSettings):
             problems.append("DATABASE_URL must use a real database password (not the default 'rag')")
         if self.llm_provider == "fake":
             problems.append("LLM_PROVIDER=fake is for offline demos only")
+        if "localhost" in self.app_base_url or "127.0.0.1" in self.app_base_url:
+            problems.append("APP_BASE_URL still points at localhost: emailed and invitation links would not work")
         if self.mail_provider == "console":
             problems.append("MAIL_PROVIDER=console only logs emails: use smtp so password resets can reach users")
         if self.mail_provider == "smtp" and not self.smtp_host:
