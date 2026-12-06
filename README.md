@@ -29,6 +29,7 @@ the answers.</sub>
 - **Per-user access.** Sign-in with JWT; documents are private or shared, and searches are filtered per user in Qdrant.
 - **Background ingestion.** PDF, DOCX, Markdown and text are parsed, chunked, embedded and indexed after upload, with live status.
 - **Streaming.** Answers stream over Server-Sent Events, with each agent step shown as it runs.
+- **Hardened by default.** Login rate limiting, server-generated conversation ids, chunked upload limits, security headers, a non-root container, readiness checks and request-id logging. See [Operations and security notes](docs/architecture.md#operations-and-security-notes).
 - **Measured quality.** Langfuse tracing and a 36-question eval set track accuracy, latency and cost across changes.
 
 ## Architecture
@@ -60,6 +61,8 @@ See [Architecture](docs/architecture.md) for the agent workflow, retrieval and i
    ```
 4. Open http://localhost:3000, create an account, upload documents from `sample_docs/` (or your own), and
    ask questions. API docs: http://localhost:8000/docs
+
+Postgres and Qdrant are published on `127.0.0.1` only. The backend reports readiness at `/api/health/ready`, and `docker compose` waits for it before starting the frontend.
 
 The backend applies database migrations on startup. If you ran an earlier version of this project, reset
 its data once with `docker compose down -v`: earlier versions created tables without Alembic and stored
@@ -93,7 +96,7 @@ Database migrations are applied on startup; see [Architecture](docs/architecture
 
 ```bash
 cd backend
-pytest
+pytest --cov=app    # coverage report; plain `pytest` also works
 # also test migrations on PostgreSQL:
 TEST_POSTGRES_URL=postgresql+asyncpg://rag:rag@localhost:5432/rag_test pytest tests/test_migrations.py
 ```
@@ -102,6 +105,16 @@ The tests run fully offline: keyword-hashing embeddings, an in-memory Qdrant, SQ
 answers with the best-matching source sentence. They cover auth, access control between users, background
 ingestion, hybrid search, reranking, streaming, migrations and the consistency of the eval dataset. CI also
 runs the migration tests against PostgreSQL.
+
+Frontend tests (Vitest) cover the streaming parser:
+
+```bash
+cd frontend
+npm test
+```
+
+A nightly workflow (`.github/workflows/eval.yml`) runs the eval set against real Bedrock; it needs
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
 
 ## Documentation
 

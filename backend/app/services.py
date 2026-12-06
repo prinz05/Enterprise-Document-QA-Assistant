@@ -89,14 +89,14 @@ async def process_document(
         session.expire_all()
         current = await session.get(db.Document, document_id)
         if current is None or error:
-            index.delete_document(document_id)  # remove any partially written chunks
+            await asyncio.to_thread(index.delete_document, document_id)  # remove any partially written chunks
         if current is None:
             return
         if error:
             current.status, current.error = "failed", error
         else:
             if current.visibility != indexed_visibility:
-                index.set_visibility(document_id, current.visibility)
+                await asyncio.to_thread(index.set_visibility, document_id, current.visibility)
             current.status = "ready"
             current.num_pages = len(pages)
             current.num_chunks = len(chunks)
@@ -149,13 +149,13 @@ async def chat_turn_events(
     The turn is persisted only once the answer is complete.
     """
     asked_at = _now()
-    conversation = await session.get(db.Conversation, conversation_id) if conversation_id else None
-    if conversation is not None and conversation.user_id != user_id:
-        raise ConversationNotFound(conversation_id)
-    if conversation is None:
-        conversation = db.Conversation(
-            id=conversation_id or str(uuid.uuid4()), user_id=user_id, title=question[:80]
-        )
+    if conversation_id:
+        # Continuing a conversation: it must exist and belong to this user. Ids are never client-chosen.
+        conversation = await session.get(db.Conversation, conversation_id)
+        if conversation is None or conversation.user_id != user_id:
+            raise ConversationNotFound(conversation_id)
+    else:
+        conversation = db.Conversation(id=str(uuid.uuid4()), user_id=user_id, title=question[:80])
         session.add(conversation)
         await session.flush()
     yield {"type": "conversation", "conversation_id": conversation.id}

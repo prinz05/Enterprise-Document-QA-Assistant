@@ -41,6 +41,11 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(digest, expected)
 
 
+# Verified against when the email is unknown, so a login takes the same time either way
+# and the response doesn't reveal which emails have accounts.
+DUMMY_HASH = hash_password("not-a-real-password")
+
+
 def resolve_jwt_secret(configured: str | None) -> str:
     if configured:
         if len(configured.encode()) < 32:

@@ -1,5 +1,4 @@
 import asyncio
-import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -9,18 +8,19 @@ from app.api.routes import router
 from app.auth import resolve_jwt_secret
 from app.config import Settings, get_settings
 from app.db import make_engine, make_sessionmaker, run_migrations
+from app.logging_setup import RequestIdMiddleware, configure_logging
 from app.observability import configure_langfuse
 from app.rag.graph import RAGAgent
 from app.rag.llm import get_chat_model, get_embeddings, get_grader_model
 from app.rag.rerank import get_reranker
 from app.rag.vectorstore import VectorIndex
+from app.ratelimit import RateLimiter
 from app.services import fail_interrupted_documents
-
-logging.basicConfig(level=logging.INFO)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    configure_logging(settings.log_format)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -34,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings = settings
         app.state.sessionmaker = sessionmaker
         app.state.index = index
+        app.state.auth_limiter = RateLimiter(settings.auth_rate_limit_per_minute)
         app.state.jwt_secret = resolve_jwt_secret(settings.jwt_secret)
         # Index at most two uploads at a time so a bulk upload can't starve chat requests.
         app.state.ingest_semaphore = asyncio.Semaphore(2)
@@ -45,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             max_rewrites=settings.max_query_rewrites,
             reranker=get_reranker(settings),
             rerank_candidates=settings.rerank_candidates,
+            skip_grading_rerank_score=settings.skip_grading_rerank_score,
         )
         yield
         await engine.dispose()
@@ -53,9 +55,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
     )
+    app.add_middleware(RequestIdMiddleware)
     app.include_router(router)
     return app
 

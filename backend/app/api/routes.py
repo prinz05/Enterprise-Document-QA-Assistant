@@ -1,20 +1,22 @@
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
 from pathlib import PurePath
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request, UploadFile, status
-from fastapi.responses import StreamingResponse
-from sqlalchemy import or_, select
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db, services
-from app.auth import create_token, current_user, hash_password, verify_password
+from app.auth import DUMMY_HASH, create_token, current_user, hash_password, verify_password
 from app.config import Settings
 from app.rag.graph import RAGAgent
 from app.rag.loader import SUPPORTED_EXTENSIONS
 from app.rag.vectorstore import VectorIndex
+from app.ratelimit import auth_rate_limit
 from app.schemas import (
     ChatRequest,
     ChatResponse,
@@ -60,6 +62,27 @@ async def health(settings: Settings = Depends(get_settings), index: VectorIndex 
     }
 
 
+@router.get("/health/ready")
+async def ready(request: Request, index: VectorIndex = Depends(get_index)):
+    """Readiness probe: succeeds only if Postgres and Qdrant answer."""
+    checks: dict[str, str] = {}
+    try:
+        async with request.app.state.sessionmaker() as session:
+            await session.execute(text("SELECT 1"))
+        checks["database"] = "ok"
+    except Exception:
+        logger.exception("Readiness: database check failed")
+        checks["database"] = "unavailable"
+    try:
+        await asyncio.to_thread(index.client.get_collections)
+        checks["vector_store"] = "ok"
+    except Exception:
+        logger.exception("Readiness: vector store check failed")
+        checks["vector_store"] = "unavailable"
+    healthy = all(v == "ok" for v in checks.values())
+    return JSONResponse({"status": "ok" if healthy else "unavailable", **checks}, status_code=200 if healthy else 503)
+
+
 # ---- auth --------------------------------------------------------------
 def _token_response(request: Request, user: db.User) -> TokenOut:
     settings: Settings = request.app.state.settings
@@ -67,7 +90,7 @@ def _token_response(request: Request, user: db.User) -> TokenOut:
     return TokenOut(access_token=token, user=UserOut.model_validate(user))
 
 
-@router.post("/auth/register", response_model=TokenOut, status_code=201)
+@router.post("/auth/register", response_model=TokenOut, status_code=201, dependencies=[Depends(auth_rate_limit)])
 async def register(
     body: Credentials,
     request: Request,
@@ -85,10 +108,13 @@ async def register(
     return _token_response(request, user)
 
 
-@router.post("/auth/login", response_model=TokenOut)
+@router.post("/auth/login", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
 async def login(body: Credentials, request: Request, session: AsyncSession = Depends(get_session)):
     user = await session.scalar(select(db.User).where(db.User.email == body.email.strip().lower()))
-    if user is None or not verify_password(body.password, user.password_hash):
+    # Always run a hash verification so timing doesn't reveal whether the email exists.
+    stored_hash = user.password_hash if user is not None else DUMMY_HASH
+    password_ok = verify_password(body.password, stored_hash)
+    if user is None or not password_ok:
         raise HTTPException(401, "Incorrect email or password")
     return _token_response(request, user)
 
@@ -112,6 +138,17 @@ async def _own_document(session: AsyncSession, document_id: str, user: db.User) 
     return doc
 
 
+async def _read_limited(f: UploadFile, name: str, max_mb: int) -> bytes:
+    """Read an upload in chunks, rejecting it as soon as it passes the limit."""
+    limit = max_mb * 1024 * 1024
+    buffer = bytearray()
+    while chunk := await f.read(1024 * 1024):
+        buffer += chunk
+        if len(buffer) > limit:
+            raise HTTPException(413, f"'{name}' exceeds {max_mb} MB")
+    return bytes(buffer)
+
+
 @router.post("/documents", response_model=list[DocumentOut], status_code=status.HTTP_202_ACCEPTED)
 async def upload_documents(
     request: Request,
@@ -129,9 +166,7 @@ async def upload_documents(
         name = f.filename or "upload"
         if PurePath(name).suffix.lower() not in SUPPORTED_EXTENSIONS:
             raise HTTPException(415, f"'{name}' is not supported. Supported: {', '.join(sorted(SUPPORTED_EXTENSIONS))}")
-        data = await f.read()
-        if len(data) > settings.max_upload_mb * 1024 * 1024:
-            raise HTTPException(413, f"'{name}' exceeds {settings.max_upload_mb} MB")
+        data = await _read_limited(f, name, settings.max_upload_mb)
         uploads.append((name, f.content_type, data))
 
     records = await services.create_documents(
@@ -179,7 +214,7 @@ async def update_document(
     doc.visibility = body.visibility
     await session.commit()
     if doc.status == "ready":  # still-processing documents pick up the change when they finish
-        index.set_visibility(document_id, body.visibility)
+        await asyncio.to_thread(index.set_visibility, document_id, body.visibility)
     return _document_out(doc, user.email)
 
 
@@ -191,7 +226,9 @@ async def delete_document(
     index: VectorIndex = Depends(get_index),
 ):
     doc = await _own_document(session, document_id, user)
-    index.delete_document(document_id)
+    # Vectors go first on purpose: if this fails the document stays listed and the delete can be retried,
+    # whereas deleting the row first could leave searchable chunks that nobody can manage any more.
+    await asyncio.to_thread(index.delete_document, document_id)
     await session.delete(doc)
     await session.commit()
 
@@ -200,7 +237,7 @@ async def delete_document(
 async def _check_conversation(session: AsyncSession, conversation_id: str | None, user: db.User) -> None:
     if conversation_id:
         conversation = await session.get(db.Conversation, conversation_id)
-        if conversation is not None and conversation.user_id != user.id:
+        if conversation is None or conversation.user_id != user.id:
             raise HTTPException(404, "Conversation not found")
 
 
@@ -212,6 +249,7 @@ async def chat(
     agent: RAGAgent = Depends(get_agent),
     settings: Settings = Depends(get_settings),
 ):
+    await _check_conversation(session, body.conversation_id, user)
     try:
         return await services.chat_turn(
             session,
@@ -266,12 +304,18 @@ async def chat_stream(
 
 
 @router.get("/conversations", response_model=list[ConversationOut])
-async def list_conversations(user: db.User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def list_conversations(
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    user: db.User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
     result = await session.execute(
         select(db.Conversation)
         .where(db.Conversation.user_id == user.id)
         .order_by(db.Conversation.updated_at.desc())
-        .limit(100)
+        .limit(limit)
+        .offset(offset)
     )
     return result.scalars().all()
 
@@ -285,13 +329,19 @@ async def _own_conversation(session: AsyncSession, conversation_id: str, user: d
 
 @router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
 async def conversation_messages(
-    conversation_id: str, user: db.User = Depends(current_user), session: AsyncSession = Depends(get_session)
+    conversation_id: str,
+    limit: int = Query(500, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    user: db.User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
 ):
     await _own_conversation(session, conversation_id, user)
     result = await session.execute(
         select(db.Message)
         .where(db.Message.conversation_id == conversation_id)
         .order_by(db.Message.created_at)
+        .limit(limit)
+        .offset(offset)
     )
     return result.scalars().all()
 
