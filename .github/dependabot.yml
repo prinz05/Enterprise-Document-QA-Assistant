@@ -7,6 +7,9 @@ updates:
     directory: /backend
     schedule:
       interval: weekly
+    # constraints.txt pins every package, including ones we never import, as one tested set. Bumping a single
+    # pin breaks the install (pip cannot resolve it), so those are refreshed together by hand instead.
+    exclude-paths: ["constraints.txt"]
     groups:
       python-minor-and-patch:
         update-types: [minor, patch]

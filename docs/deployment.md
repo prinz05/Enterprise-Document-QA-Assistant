@@ -92,6 +92,11 @@ Dependabot opens grouped weekly pull requests for minor and patch updates. It de
 React, Vite, Python and Node: upgrade those by hand on a branch, run the full tests and the browser tests, and only then
 change the version in `.github/dependabot.yml` or the Dockerfile.
 
+The Docker build installs exactly the versions in `backend/constraints.txt`, which Dependabot does not touch because the
+pins only work together. To refresh them: in a clean virtualenv run `pip install -r requirements.txt` and save
+`pip freeze` as the new `constraints.txt` (keep its first comment line); then add `pip install -r requirements-dev.txt`,
+run the tests, and rebuild the Docker image before merging.
+
 Database migrations apply on startup (`RUN_MIGRATIONS=true`), under a database lock so replicas starting together run
 them once. Take a Postgres backup first. Migrations only move forward; to roll back, restore the backup.
 
