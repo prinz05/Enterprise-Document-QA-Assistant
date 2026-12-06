@@ -15,7 +15,7 @@ from app.rag.llm import get_chat_model, get_embeddings, get_grader_model
 from app.rag.rerank import get_reranker
 from app.rag.vectorstore import VectorIndex
 from app.ratelimit import RateLimiter
-from app.services import fail_interrupted_documents
+from app.services import fail_interrupted_documents, remove_stale_uploads
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -30,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = make_engine(settings.database_url)
         sessionmaker = make_sessionmaker(engine)
         await fail_interrupted_documents(sessionmaker)
+        await asyncio.to_thread(remove_stale_uploads, settings.upload_path)
         index = VectorIndex(settings, get_embeddings(settings))
         app.state.settings = settings
         app.state.sessionmaker = sessionmaker

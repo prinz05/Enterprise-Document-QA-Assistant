@@ -33,6 +33,7 @@ class ChatResponse(BaseModel):
     rewritten_query: str | None = None
     latency_ms: int
     usage: Usage
+    trace_id: str | None = None  # Langfuse trace id when tracing is on
 
 
 class ConversationOut(BaseModel):

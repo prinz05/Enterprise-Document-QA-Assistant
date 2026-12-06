@@ -3,6 +3,11 @@ testpaths = ["tests"]
 pythonpath = ["."]
 filterwarnings = ["ignore::DeprecationWarning"]
 
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+files = ["app"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py311"

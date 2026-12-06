@@ -24,3 +24,7 @@ backend/eval/results/
 Thumbs.db
 .vscode/
 .idea/
+
+# Test coverage
+.coverage
+htmlcov/
