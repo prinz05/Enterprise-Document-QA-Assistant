@@ -196,6 +196,15 @@ def test_reset_password_still_enforces_password_length(mail):
     assert mail.post("/api/auth/reset-password", json={"token": token, "new_password": "short"}).status_code == 422
 
 
+def test_reset_password_refuses_a_weak_password_and_keeps_the_link_usable(mail):
+    register(mail, "alice@example.com")
+    mail.post("/api/auth/forgot-password", json={"email": "alice@example.com"})
+    token = mail.mailer.link("alice@example.com", "reset")
+    assert mail.post("/api/auth/reset-password", json={"token": token, "new_password": "12345678"}).status_code == 422
+    again = mail.post("/api/auth/reset-password", json={"token": token, "new_password": "a-brand-new-pass"})
+    assert again.status_code == 200
+
+
 def test_reset_links_are_limited_per_address(mail):
     register(mail, "alice@example.com")
     for _ in range(5):

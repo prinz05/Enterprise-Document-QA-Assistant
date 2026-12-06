@@ -1,7 +1,17 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.passwords import weakness
+
+
+def _strong(password: str) -> str:
+    """Validator for fields that *set* a password (never for sign-in)."""
+    problem = weakness(password)
+    if problem:
+        raise ValueError(problem)
+    return password
 
 
 class Citation(BaseModel):
@@ -87,6 +97,13 @@ class Credentials(BaseModel):
 class Registration(Credentials):
     invite_token: str | None = None
 
+    @model_validator(mode="after")
+    def _password_is_not_weak(self) -> "Registration":
+        problem = weakness(self.password, self.email)
+        if problem:
+            raise ValueError(problem)
+        return self
+
 
 class EmailRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -98,6 +115,8 @@ class TokenRequest(BaseModel):
 
 class ResetConfirm(TokenRequest):
     new_password: str = Field(min_length=8, max_length=200)
+
+    _check = field_validator("new_password")(_strong)
 
 
 class InviteRequest(BaseModel):
@@ -118,6 +137,8 @@ class PublicConfig(BaseModel):
 class PasswordChange(BaseModel):
     current_password: str = Field(min_length=1, max_length=200)
     new_password: str = Field(min_length=8, max_length=200)
+
+    _check = field_validator("new_password")(_strong)
 
 
 class UserOut(BaseModel):
@@ -152,6 +173,8 @@ class AdminUserUpdate(BaseModel):
 
 class PasswordReset(BaseModel):
     password: str = Field(min_length=8, max_length=200)
+
+    _check = field_validator("password")(_strong)
 
 
 class AdminStats(BaseModel):

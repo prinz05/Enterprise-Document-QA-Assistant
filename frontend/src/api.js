@@ -35,7 +35,7 @@ async function errorFrom(res) {
   } catch {
     /* not JSON */
   }
-  if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join("; "); // FastAPI validation errors
+  if (Array.isArray(detail)) detail = detail.map((d) => String(d.msg).replace(/^Value error, /, "")).join("; "); // FastAPI validation errors
   return new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
 }
 
