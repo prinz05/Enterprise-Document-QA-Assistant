@@ -42,16 +42,38 @@ def test_regular_users_are_not_admins(client, alice):
     assert client.get("/api/auth/me", headers=alice).json()["is_admin"] is False
 
 
-def test_existing_account_is_promoted_and_password_kept(tmp_path):
-    plain = make_settings(tmp_path)
-    with TestClient(create_app(plain)) as c:
+def _is_admin_after_restart(tmp_path, **settings) -> bool:
+    with TestClient(create_app(make_settings(tmp_path, **settings))) as c:
+        r = c.post("/api/auth/login", json={"email": ADMIN_EMAIL, "password": "original-pass"})
+        assert r.status_code == 200
+        return r.json()["user"]["is_admin"]
+
+
+def test_existing_account_is_promoted_when_the_password_matches_and_is_kept(tmp_path):
+    with TestClient(create_app(make_settings(tmp_path))) as c:
         register(c, ADMIN_EMAIL, "original-pass")
-    promoting = make_settings(tmp_path, admin_email=ADMIN_EMAIL, admin_password="a-different-password")
-    with TestClient(create_app(promoting)) as c:
-        ok = c.post("/api/auth/login", json={"email": ADMIN_EMAIL, "password": "original-pass"})
-        assert ok.status_code == 200 and ok.json()["user"]["is_admin"] is True
-        bad = c.post("/api/auth/login", json={"email": ADMIN_EMAIL, "password": "a-different-password"})
-        assert bad.status_code == 401
+    assert _is_admin_after_restart(tmp_path, admin_email=ADMIN_EMAIL, admin_password="original-pass") is True
+
+
+def test_existing_account_is_not_promoted_without_its_password(tmp_path):
+    """Emails aren't verified: someone else may have registered the admin's address first."""
+    with TestClient(create_app(make_settings(tmp_path))) as c:
+        register(c, ADMIN_EMAIL, "original-pass")
+    assert _is_admin_after_restart(tmp_path, admin_email=ADMIN_EMAIL) is False
+    assert _is_admin_after_restart(tmp_path, admin_email=ADMIN_EMAIL, admin_password="not-their-password") is False
+
+
+def test_existing_admin_stays_admin_but_is_not_reenabled_without_the_password(admin_client, admin, tmp_path):
+    """A restart with no ADMIN_PASSWORD changes nothing for an account that is already an admin."""
+    me = user_id(admin_client, admin)
+    other = register(admin_client, "second@example.com")
+    other_id = user_id(admin_client, other)
+    admin_client.patch(f"/api/admin/users/{other_id}", json={"is_admin": True}, headers=admin)
+    admin_client.patch(f"/api/admin/users/{other_id}", json={"is_active": False}, headers=admin)
+    assert me != other_id
+    with TestClient(create_app(make_settings(tmp_path, admin_email="second@example.com"))) as c:
+        r = c.post("/api/auth/login", json={"email": "second@example.com", "password": "correct-horse"})
+        assert r.status_code == 403  # still disabled: the restart did not bring the account back
 
 
 def test_no_admin_is_created_without_a_valid_password(tmp_path):

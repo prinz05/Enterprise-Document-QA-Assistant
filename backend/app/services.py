@@ -125,10 +125,15 @@ async def _process_document(
 
 
 async def ensure_admin(sessionmaker: async_sessionmaker, settings: Settings) -> None:
-    """Create or promote the account named by ADMIN_EMAIL. An existing password is never changed."""
+    """Create the admin named by ADMIN_EMAIL, or promote that account if it already exists.
+
+    Emails are not verified, so anyone could have registered the admin's address first. An existing
+    account is therefore promoted only when ADMIN_PASSWORD is set and matches that account's current
+    password. An existing password is never changed. An account that is already an admin is left alone.
+    """
     if not settings.admin_email:
         return
-    from app.auth import hash_password  # local import: auth imports db, services must stay import-light
+    from app.auth import hash_password, verify_password  # local import: auth imports db
 
     email = settings.admin_email.strip().lower()
     async with sessionmaker() as session:
@@ -140,8 +145,18 @@ async def ensure_admin(sessionmaker: async_sessionmaker, settings: Settings) -> 
             session.add(db.User(email=email, password_hash=hash_password(settings.admin_password), is_admin=True))
             logger.info("Created admin account %s", email)
         else:
-            if settings.admin_password:
-                logger.info("Admin %s already exists: ADMIN_PASSWORD is ignored (reset it in the admin panel).", email)
+            password = settings.admin_password
+            proven = bool(password) and verify_password(password or "", user.password_hash)
+            if not proven:
+                if user.is_admin:
+                    logger.info("Account %s is already an admin", email)
+                else:
+                    logger.warning(
+                        "ADMIN_EMAIL %s is an existing, non-admin account: not promoted, because ADMIN_PASSWORD is "
+                        "missing or is not that account's password.",
+                        email,
+                    )
+                return
             user.is_admin, user.is_active = True, True
             logger.info("Account %s is an admin", email)
         await session.commit()
