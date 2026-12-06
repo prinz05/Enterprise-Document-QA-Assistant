@@ -5,13 +5,13 @@ import PasswordField from "./PasswordField.jsx";
 
 export default function AuthScreen({ onSignedIn }) {
   const [invite] = useState(() => readInvite(window.location.search));
+  const [verifyToken] = useState(() => readLinkToken(window.location.search, "verify"));
+  const [resetToken] = useState(() => readLinkToken(window.location.search, "reset"));
   const [mode, setMode] = useState(resetToken ? "reset" : invite ? "register" : "login");
   const [email, setEmail] = useState(invite?.email ?? "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [verifyToken] = useState(() => readLinkToken(window.location.search, "verify"));
-  const [resetToken] = useState(() => readLinkToken(window.location.search, "reset"));
   const [notice, setNotice] = useState("");
   const [allowRegistration, setAllowRegistration] = useState(true);
   const isLogin = mode === "login";
