@@ -116,7 +116,7 @@ assistant message in PostgreSQL and shown in the UI.
 ## Operations and security notes
 
 - **Conversation ids are server-generated.** A `conversation_id` that is unknown or belongs to someone else returns `404`; clients cannot choose ids. A conversation is saved only when its first answer completes.
-- **Rate limiting** on `/api/auth/*` is in-process (per client IP). Behind several replicas, add a limit at the proxy as well.
+- **Rate limiting** on `/api/auth/*` is in-process (per client IP). Behind several replicas, add a limit at the proxy as well. In the bundled compose setup nginx overwrites `X-Forwarded-For` with the real client address and the backend trusts it (`FORWARDED_ALLOW_IPS`), so each client has its own allowance and spoofed headers are ignored. Only set `FORWARDED_ALLOW_IPS` to trust a proxy that is the sole way to reach the backend; compose publishes port 8000 on `127.0.0.1` only for this reason.
 - **Migrations** take a Postgres advisory lock, so replicas starting together run them once. You can also set `RUN_MIGRATIONS=false` and run `alembic upgrade head` as a deploy step.
 - **Deleting a document** removes its vectors first. If that fails the document stays listed and the delete can be retried, so chunks are never left searchable without an owner.
 - **Uploads** are read in chunks and rejected as soon as they pass `MAX_UPLOAD_MB`. Accepted files are held in memory until indexed; a restart marks unfinished ones as failed.
