@@ -66,6 +66,7 @@ backend/
     auth.py            password hashing (scrypt) and JWT sign-in
     ratelimit.py       in-process rate limiters (per IP for sign-in, per user for chat and uploads)
     linktokens.py      short single-use tokens for emailed links
+    passwords.py       offline check for easy-to-guess passwords
     mailer.py          console / SMTP / no-op email sending
     logging_setup.py   text/JSON logging with a request id per request
     services.py        background ingestion and chat-turn logic
@@ -88,10 +89,18 @@ backend/
   constraints.txt      pinned dependency versions used by the Docker build
   tests/               offline test suite
 frontend/              React (Vite) chat interface
+  e2e/                 Playwright browser tests (and the screenshot generator)
 sample_docs/           five sample company documents used by the eval set
 docker-compose.yml     Postgres, Qdrant, backend, frontend
-.github/workflows/     CI (tests, lint, frontend, Docker builds) and a nightly real-model eval
+.github/workflows/     CI (tests, lint, frontend, browser tests, Docker builds) and a nightly real-model eval
+.github/dependabot.yml weekly dependency updates, grouped; risky major versions ignored
 ```
+
+## Testing
+
+- **Backend** (`pytest`): about 200 offline tests (SQLite, in-memory Qdrant, stub model), plus the migrations on PostgreSQL in CI.
+- **Frontend** (`npm test`, Vitest): the streaming parser, formatting, link parsing and a first render of the sign-in and admin dialogs.
+- **Browser** (`npm run e2e`, Playwright): the real app in Chromium against a real backend started by `playwright.config.js` on ports 8110 and 5180, with the offline model, an in-memory vector store and a fresh SQLite file per run. The tests share one server, so they run one at a time. `SCREENSHOTS=1 npm run e2e -- screenshots` redraws the pictures in `docs/`. In CI this is the `e2e` job; it is not yet a required check on `main`.
 
 ## Database migrations
 
