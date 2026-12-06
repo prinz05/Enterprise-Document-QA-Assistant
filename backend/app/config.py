@@ -120,6 +120,11 @@ class Settings(BaseSettings):
     langfuse_secret_key: str | None = None
     langfuse_host: str = "https://cloud.langfuse.com"
 
+    @property
+    def cookie_secure(self) -> bool:
+        """Mark the sign-in cookie HTTPS-only whenever the app is served over HTTPS."""
+        return self.app_base_url.lower().startswith("https://")
+
     def production_problems(self) -> list[str]:
         """Insecure settings that must not reach production. Empty when ENVIRONMENT is not "production"."""
         if self.environment.lower() != "production":
@@ -135,6 +140,8 @@ class Settings(BaseSettings):
             problems.append("DATABASE_URL must use a real database password (not the default 'rag')")
         if self.llm_provider == "fake":
             problems.append("LLM_PROVIDER=fake is for offline demos only")
+        if not self.cookie_secure and "localhost" not in self.app_base_url:
+            problems.append("APP_BASE_URL should be an https:// address so the sign-in cookie is marked Secure")
         if "localhost" in self.app_base_url or "127.0.0.1" in self.app_base_url:
             problems.append("APP_BASE_URL still points at localhost: emailed and invitation links would not work")
         if self.mail_provider == "console":

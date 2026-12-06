@@ -12,6 +12,7 @@ Endpoints under `/api/admin` need an admin account (`403` otherwise). All endpoi
 | `POST` | `/api/auth/forgot-password` | `{email}`: always `202`, emails a one-time reset link only if the account exists |
 | `POST` | `/api/auth/reset-password` | `{token, new_password}`: link works once, ends other sign-ins, returns a sign-in token |
 | `POST` | `/api/auth/login` | `{email, password}` → token and user |
+| `POST` | `/api/auth/logout` | Forget the sign-in cookie on this device (`204`) |
 | `GET` | `/api/auth/me` | The signed-in user |
 | `POST` | `/api/auth/logout-all` | Ends every sign-in of your account, including this one (`204`) |
 | `POST` | `/api/auth/change-password` | `{current_password, new_password}` → a fresh token. Ends all other sign-ins; a wrong current password is `400` |

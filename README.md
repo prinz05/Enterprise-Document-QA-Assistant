@@ -142,7 +142,13 @@ A nightly workflow (`.github/workflows/eval.yml`) runs the eval set against real
 
 | Page | Contents |
 |---|---|
+| [Deployment](docs/deployment.md) | HTTPS, backups, upgrades, secret rotation, scaling, load-test results |
 | [Architecture](docs/architecture.md) | Agent workflow, retrieval, ingestion, project layout, migrations, observability |
 | [API](docs/api.md) | Endpoints, authentication, streaming events |
 | [Evaluation](docs/evaluation.md) | Eval set, metrics, results, building an eval set from your own documents |
 | [Configuration](docs/configuration.md) | All environment variables |
+
+## License and security
+
+Released under the [MIT License](LICENSE). To report a vulnerability, see [SECURITY.md](SECURITY.md). Changes are
+listed in the [changelog](CHANGELOG.md).

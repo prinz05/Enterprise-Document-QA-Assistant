@@ -78,7 +78,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID", "X-Requested-With"],
+        allow_credentials=True,  # the web app signs in with an HttpOnly cookie
         expose_headers=["X-Request-ID"],
     )
     app.add_middleware(RequestIdMiddleware)

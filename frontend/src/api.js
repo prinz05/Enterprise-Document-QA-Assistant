@@ -1,27 +1,34 @@
 import { createSseParser } from "./sse.js";
 
 const BASE = import.meta.env.VITE_API_URL || "";
-const TOKEN_KEY = "docqa_token";
+const HINT_KEY = "docqa_signed_in";
 
 let onUnauthorized = () => {};
 
+// The sign-in token lives in an HttpOnly cookie that JavaScript cannot read, so a script injected into the page
+// cannot steal it. All we keep is a harmless flag saying "ask the server who I am" so visitors don't trigger a
+// pointless request.
+if (typeof localStorage !== "undefined") localStorage.removeItem("docqa_token"); // older versions kept the token here
+
 export const auth = {
-  token: () => localStorage.getItem(TOKEN_KEY),
-  save: (token) => localStorage.setItem(TOKEN_KEY, token),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
-  /** Called whenever the API rejects the saved token (expired, or the server's secret changed). */
+  hint: () => localStorage.getItem(HINT_KEY) === "1",
+  markSignedIn: () => localStorage.setItem(HINT_KEY, "1"),
+  clear: () => localStorage.removeItem(HINT_KEY),
+  /** Called whenever the API says the sign-in is no longer valid (expired, signed out elsewhere, disabled). */
   onUnauthorized: (handler) => {
     onUnauthorized = handler;
   },
 };
 
+// The server requires this header on cookie-authenticated writes; a page on another site cannot add it.
 function authHeaders(extra = {}) {
-  const token = auth.token();
-  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+  return { "X-Requested-With": "docqa", ...extra };
 }
 
+const credentials = BASE ? "include" : "same-origin";
+
 async function errorFrom(res) {
-  if (res.status === 401 && auth.token()) onUnauthorized();
+  if (res.status === 401 && auth.hint()) onUnauthorized();
   let detail = res.statusText;
   try {
     detail = (await res.json()).detail || detail;
@@ -33,7 +40,7 @@ async function errorFrom(res) {
 }
 
 async function request(path, options = {}) {
-  const res = await fetch(`${BASE}${path}`, { ...options, headers: authHeaders(options.headers) });
+  const res = await fetch(`${BASE}${path}`, { ...options, credentials, headers: authHeaders(options.headers) });
   if (!res.ok) throw await errorFrom(res);
   return res.status === 204 ? null : res.json();
 }
@@ -51,6 +58,7 @@ const json = (method, body) => ({
 async function chatStream(question, conversationId, onEvent, signal) {
   const res = await fetch(`${BASE}/api/chat/stream`, {
     method: "POST",
+    credentials,
     headers: authHeaders({ "Content-Type": "application/json", Accept: "text/event-stream" }),
     body: JSON.stringify({ question, conversation_id: conversationId }),
     signal,
@@ -79,6 +87,7 @@ export const api = {
   adminInvite: (email) => request("/api/admin/invites", json("POST", { email })),
   login: (email, password) => request("/api/auth/login", json("POST", { email, password })),
   me: () => request("/api/auth/me"),
+  logout: () => request("/api/auth/logout", { method: "POST" }),
 
   chatStream,
   listDocuments: () => request("/api/documents"),

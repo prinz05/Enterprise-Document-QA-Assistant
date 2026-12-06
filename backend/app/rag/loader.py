@@ -4,6 +4,7 @@ import io
 import re
 from dataclasses import dataclass
 from pathlib import PurePath
+from typing import BinaryIO
 
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -13,6 +14,50 @@ SUPPORTED_EXTENSIONS = {".pdf", ".txt", ".md", ".markdown", ".docx"}
 
 class UnsupportedFileError(ValueError):
     pass
+
+
+# Limits that keep a small upload from expanding into something that exhausts memory or CPU.
+MAX_PDF_PAGES = 1000
+MAX_ZIP_ENTRIES = 5000
+MAX_ZIP_UNCOMPRESSED = 200 * 1024 * 1024  # a .docx is a zip file; this is its total size once unpacked
+MAX_ZIP_RATIO = 200  # unpacked size / packed size (ordinary documents are far below this)
+
+
+def validate_upload(filename: str, source: BinaryIO) -> None:
+    """Reject a file whose contents don't match its name or that is built to blow up when parsed.
+
+    Cheap checks only (a few bytes, or a zip's table of contents): nothing is parsed here.
+    """
+    ext = PurePath(filename).suffix.lower()
+    head = source.read(1024)
+    source.seek(0)
+    if ext == ".pdf":
+        if b"%PDF-" not in head:
+            raise UnsupportedFileError(f"'{filename}' is not a PDF file")
+    elif ext == ".docx":
+        _check_docx_zip(filename, head, source)
+    elif ext in {".txt", ".md", ".markdown"} and b"\x00" in head:
+        raise UnsupportedFileError(f"'{filename}' looks like a binary file, not text")
+
+
+def _check_docx_zip(filename: str, head: bytes, source: BinaryIO) -> None:
+    import zipfile
+
+    if not head.startswith(b"PK\x03\x04"):
+        raise UnsupportedFileError(f"'{filename}' is not a Word (.docx) file")
+    try:
+        with zipfile.ZipFile(source) as archive:
+            infos = archive.infolist()
+            if "word/document.xml" not in {i.filename for i in infos}:
+                raise UnsupportedFileError(f"'{filename}' is not a Word (.docx) file")
+            unpacked = sum(i.file_size for i in infos)
+            packed = max(sum(i.compress_size for i in infos), 1)
+            if len(infos) > MAX_ZIP_ENTRIES or unpacked > MAX_ZIP_UNCOMPRESSED or unpacked / packed > MAX_ZIP_RATIO:
+                raise UnsupportedFileError(f"'{filename}' expands to an unreasonable size and was rejected")
+    except zipfile.BadZipFile as exc:
+        raise UnsupportedFileError(f"'{filename}' is a damaged Word (.docx) file") from exc
+    finally:
+        source.seek(0)
 
 
 @dataclass
@@ -43,10 +88,14 @@ def _ocr_pdf_page(data: bytes, index: int) -> str:
 def extract_pages(filename: str, data: bytes, *, ocr: bool = False) -> list[Page]:
     """Parse a file into pages of text. With ``ocr``, PDF pages without a text layer are read by OCR."""
     ext = PurePath(filename).suffix.lower()
+    if ext in SUPPORTED_EXTENSIONS:
+        validate_upload(filename, io.BytesIO(data))
     if ext == ".pdf":
         from pypdf import PdfReader
 
         reader = PdfReader(io.BytesIO(data))
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise UnsupportedFileError(f"'{filename}' has {len(reader.pages)} pages; the limit is {MAX_PDF_PAGES}")
         pages = []
         for i, p in enumerate(reader.pages):
             text = p.extract_text() or ""

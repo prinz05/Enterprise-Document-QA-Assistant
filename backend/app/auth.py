@@ -90,16 +90,30 @@ def decode_token(token: str, secret: str) -> tuple[str, int] | None:
         return None
 
 
+SESSION_COOKIE = "docqa_session"
+CSRF_HEADER = "x-requested-with"
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
 async def current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> db.User:
+    """The signed-in user: from an ``Authorization: Bearer`` header (API clients) or the HttpOnly session cookie
+    (the web app). A request that relies on the cookie and changes data must also carry the
+    ``X-Requested-With`` header, which a page on another site cannot add, so it cannot be forged cross-site."""
     unauthorized = HTTPException(
         status.HTTP_401_UNAUTHORIZED, "Not authenticated", headers={"WWW-Authenticate": "Bearer"}
     )
-    if credentials is None:
-        raise unauthorized
-    decoded = decode_token(credentials.credentials, request.app.state.jwt_secret)
+    if credentials is not None:
+        token = credentials.credentials
+    else:
+        token = request.cookies.get(SESSION_COOKIE) or ""
+        if not token:
+            raise unauthorized
+        if request.method not in _SAFE_METHODS and not request.headers.get(CSRF_HEADER):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing X-Requested-With header")
+    decoded = decode_token(token, request.app.state.jwt_secret)
     if decoded is None:
         raise unauthorized
     user_id, session_version = decoded
