@@ -121,12 +121,14 @@ class ResetConfirm(TokenRequest):
 
 class InviteRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    send_email: bool = False
 
 
 class InviteOut(BaseModel):
     email: str
     link: str
     expires_in_hours: int
+    emailed: bool = False  # True only when the message was handed to the mail server
 
 
 class PublicConfig(BaseModel):

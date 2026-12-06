@@ -84,7 +84,7 @@ export const api = {
   resendVerification: (email) => request("/api/auth/resend-verification", json("POST", { email })),
   forgotPassword: (email) => request("/api/auth/forgot-password", json("POST", { email })),
   resetPassword: (token, new_password) => request("/api/auth/reset-password", json("POST", { token, new_password })),
-  adminInvite: (email) => request("/api/admin/invites", json("POST", { email })),
+  adminInvite: (email, send_email = false) => request("/api/admin/invites", json("POST", { email, send_email })),
   login: (email, password) => request("/api/auth/login", json("POST", { email, password })),
   me: () => request("/api/auth/me"),
   logout: () => request("/api/auth/logout", { method: "POST" }),

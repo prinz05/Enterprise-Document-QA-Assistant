@@ -57,19 +57,46 @@ async def invite_user(
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
-    """Create a sign-up link for one email address. It works even when open registration is off."""
+    """Create a sign-up link for one email address. It works even when open registration is off.
+
+    With ``send_email`` the link is also mailed to the invitee. The link is returned either way, so an admin can
+    pass it on by hand if mail is not configured or the mail server is down."""
     email = body.email.strip().lower()
     if await session.scalar(select(db.User.id).where(db.User.email == email)):
         raise HTTPException(409, "That email already has an account")
     token = await linktokens.issue(session, "invite", email, timedelta(hours=settings.invite_expire_hours))
-    _audit(session, admin, "invited", email)
+    link = f"{settings.app_base_url.rstrip('/')}/?invite={token}"
+    emailed = False
+    if body.send_email:
+        emailed = await _email_invitation(request.app, settings, admin, email, link)
+    _audit(session, admin, "invited and emailed" if emailed else "invited", email)
     await session.commit()
-    logger.info("ADMIN %s invited %s", admin.email, email)
-    return InviteOut(
-        email=email,
-        link=f"{settings.app_base_url.rstrip('/')}/?invite={token}",
-        expires_in_hours=settings.invite_expire_hours,
-    )
+    logger.info("ADMIN %s invited %s (emailed=%s)", admin.email, email, emailed)
+    return InviteOut(email=email, link=link, expires_in_hours=settings.invite_expire_hours, emailed=emailed)
+
+
+async def _email_invitation(app, settings: Settings, admin: db.User, email: str, link: str) -> bool:
+    """Send the invitation. A failure never loses the invitation: the caller still has the link to hand over."""
+    if settings.mail_provider == "none":
+        return False
+    try:
+        app.state.email_limiter.check(email)  # at most 10 messages an hour to one address, whoever asks
+    except HTTPException:
+        logger.warning("Invitation to %s not emailed: too many messages to this address this hour", email)
+        return False
+    try:
+        await app.state.mailer.send(
+            email,
+            f"You are invited to {settings.app_name}",
+            f"{admin.email} invited you to {settings.app_name}.\n\n"
+            f"Open this link to create your account:\n\n{link}\n\n"
+            f"It works once, for {settings.invite_expire_hours} hours. "
+            "If you were not expecting this, ignore this email.",
+        )
+    except Exception:
+        logger.exception("Could not email the invitation to %s", email)
+        return False
+    return True
 
 
 @router.get("/stats", response_model=AdminStats)

@@ -612,6 +612,20 @@ button.danger {
   font: inherit;
 }
 
+.invite-form .check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.invite-form .check input {
+  flex: none;
+  width: auto;
+  padding: 0;
+}
+
 .invite-link {
   display: block;
   width: 100%;
