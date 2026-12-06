@@ -31,6 +31,8 @@ All settings are environment variables; see [`.env.example`](../.env.example). K
 | `RERANK_PROVIDER` | `none` | `none`, `bedrock` (needs `BEDROCK_RERANK_MODEL_ARN`) or `lexical` |
 | `RERANK_CANDIDATES` | `20` | Passages retrieved for reranking |
 | `SKIP_GRADING_RERANK_SCORE` | unset | With a reranker, skip the LLM relevance check when the top passage scores at least this; passages below it are dropped. Saves one model call per question |
+| `ENVIRONMENT` | `development` | `production` makes the server refuse to start (and list why) if `JWT_SECRET` is missing or shorter than 32 characters, the database password is the default `rag`, or `LLM_PROVIDER=fake` |
+| `POSTGRES_PASSWORD` | `rag` | Used by `docker compose` for the database and the backend's `DATABASE_URL`. Set it before the first start: an existing database keeps the password it was created with (change it with `ALTER USER`), and use letters and digits only |
 | `LOG_FORMAT` | `text` | `json` writes one JSON object per log line, each tagged with a request id |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `150` | Chunking |
 | `HISTORY_TURNS` | `6` | Earlier question/answer pairs sent to the model for follow-up questions |

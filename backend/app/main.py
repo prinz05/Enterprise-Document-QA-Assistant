@@ -25,6 +25,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        problems = settings.production_problems()
+        if problems:
+            raise RuntimeError(
+                "Refusing to start with ENVIRONMENT=production:\n  - " + "\n  - ".join(problems)
+            )
         configure_langfuse(settings)
         if settings.run_migrations:
             await run_migrations(settings.database_url)

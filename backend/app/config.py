@@ -5,12 +5,15 @@ from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "Enterprise Document Q&A Assistant"
+    # "production" makes the server refuse to start with insecure defaults (see production_problems()).
+    environment: str = "development"
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:3000"]
 
     # --- LLM / embeddings -------------------------------------------------
@@ -85,6 +88,23 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
     langfuse_host: str = "https://cloud.langfuse.com"
+
+    def production_problems(self) -> list[str]:
+        """Insecure settings that must not reach production. Empty when ENVIRONMENT is not "production"."""
+        if self.environment.lower() != "production":
+            return []
+        problems = []
+        if not self.jwt_secret or len(self.jwt_secret.encode()) < 32:
+            problems.append("JWT_SECRET must be set to a random value of at least 32 characters")
+        try:
+            database_password = make_url(self.database_url).password
+        except Exception:
+            database_password = None
+        if database_password in (None, "", "rag"):
+            problems.append("DATABASE_URL must use a real database password (not the default 'rag')")
+        if self.llm_provider == "fake":
+            problems.append("LLM_PROVIDER=fake is for offline demos only")
+        return problems
 
     @property
     def upload_path(self) -> Path:
