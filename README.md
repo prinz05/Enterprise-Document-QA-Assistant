@@ -21,6 +21,10 @@ people only get answers from documents they are allowed to see. **Langfuse** tra
 the retrieved passage, and token/cost counters read 0 because no model is called. With Bedrock, Claude writes
 the answers.</sub>
 
+The admin panel (users, documents, invitations and the activity log):
+
+![Admin panel with usage totals, an invitation form, the user list and the document list](docs/admin.png)
+
 ## Features
 
 - **Cited answers.** Every answer cites the passages it used, with file, page and a snippet.
@@ -131,6 +135,17 @@ Frontend tests (Vitest) cover the streaming parser, number and name formatting, 
 ```bash
 cd frontend
 npm test
+```
+
+Browser tests (Playwright) drive the real app in Chromium against a real backend with the offline model: sign up and
+sign in, the HttpOnly session cookie, weak-password rejection, upload, ask and see the cited source, private documents
+staying private, and an admin inviting someone by email. CI runs them in an `e2e` job.
+
+```bash
+cd frontend
+npm run e2e:install                 # once: downloads Chromium
+E2E_PYTHON=../backend/.venv/Scripts/python.exe npm run e2e   # E2E_PYTHON: a Python with the backend installed
+SCREENSHOTS=1 npm run e2e -- screenshots                     # redraw docs/screenshot.png and docs/admin.png
 ```
 
 Type checking and linting run in CI (`mypy`, `ruff`).
