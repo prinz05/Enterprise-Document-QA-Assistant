@@ -1,3 +1,5 @@
+import { createSseParser } from "./sse.js";
+
 const BASE = import.meta.env.VITE_API_URL || "";
 const TOKEN_KEY = "docqa_token";
 
@@ -57,22 +59,11 @@ async function chatStream(question, conversationId, onEvent, signal) {
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
-  let buffer = "";
+  const parser = createSseParser();
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let boundary;
-    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
-      const block = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
-      const data = block
-        .split("\n")
-        .filter((line) => line.startsWith("data: "))
-        .map((line) => line.slice(6))
-        .join("\n");
-      if (data) onEvent(JSON.parse(data));
-    }
+    for (const event of parser.push(decoder.decode(value, { stream: true }))) onEvent(event);
   }
 }
 

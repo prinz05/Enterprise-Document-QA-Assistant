@@ -2,6 +2,7 @@
 
 import math
 import re
+from collections import OrderedDict
 from collections.abc import Iterator
 from typing import Any
 
@@ -117,13 +118,37 @@ def get_grader_model(settings: Settings) -> BaseChatModel:
     return get_chat_model(settings, settings.grader_model_id)
 
 
+class CachedQueryEmbeddings(Embeddings):
+    """Remembers recent query embeddings so repeated or retried questions don't pay for another call."""
+
+    def __init__(self, inner: Embeddings, max_size: int = 512):
+        self.inner = inner
+        self.max_size = max_size
+        self._cache: OrderedDict[str, list[float]] = OrderedDict()
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return self.inner.embed_documents(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        if text in self._cache:
+            self._cache.move_to_end(text)
+            return self._cache[text]
+        vector = self.inner.embed_query(text)
+        self._cache[text] = vector
+        if len(self._cache) > self.max_size:
+            self._cache.popitem(last=False)
+        return vector
+
+
 def get_embeddings(settings: Settings) -> Embeddings:
     if settings.llm_provider == "fake":
         return HashingEmbeddings(size=settings.embedding_dim)
 
     from langchain_aws import BedrockEmbeddings
 
-    return BedrockEmbeddings(
-        model_id=settings.bedrock_embedding_model_id,
-        region_name=settings.aws_region,
+    return CachedQueryEmbeddings(
+        BedrockEmbeddings(
+            model_id=settings.bedrock_embedding_model_id,
+            region_name=settings.aws_region,
+        )
     )
