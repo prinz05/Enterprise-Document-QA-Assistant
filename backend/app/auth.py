@@ -57,28 +57,21 @@ def resolve_jwt_secret(configured: str | None) -> str:
     return secrets.token_urlsafe(48)
 
 
-def create_token(user_id: str, secret: str, expire_minutes: int) -> str:
+def create_token(user_id: str, secret: str, expire_minutes: int, session_version: int = 0) -> str:
+    """A signed sign-in token. ``sv`` is the user's session version: bumping it on the user ends every
+    token issued before (password change, "sign out everywhere"), with no clock comparison involved."""
     now = datetime.now(UTC)
-    payload = {"sub": user_id, "iat": now, "exp": now + timedelta(minutes=expire_minutes)}
+    payload = {"sub": user_id, "sv": session_version, "iat": now, "exp": now + timedelta(minutes=expire_minutes)}
     return jwt.encode(payload, secret, algorithm=_ALGORITHM)
 
 
 def decode_token(token: str, secret: str) -> tuple[str, int] | None:
-    """The (user id, issued-at seconds) of a valid token, or None."""
+    """The (user id, session version) of a valid token, or None. Tokens without ``sv`` count as version 0."""
     try:
         payload = jwt.decode(token, secret, algorithms=[_ALGORITHM])
-        return payload["sub"], int(payload.get("iat", 0))
+        return payload["sub"], int(payload.get("sv", 0))
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
-
-
-def issued_before_password_change(issued_at: int, changed_at: datetime | None) -> bool:
-    """True if a token predates the user's last password change (tokens only have whole seconds)."""
-    if changed_at is None:
-        return False
-    if changed_at.tzinfo is None:  # SQLite returns naive datetimes; they were stored as UTC
-        changed_at = changed_at.replace(tzinfo=UTC)
-    return issued_at < int(changed_at.timestamp())
 
 
 async def current_user(
@@ -93,13 +86,13 @@ async def current_user(
     decoded = decode_token(credentials.credentials, request.app.state.jwt_secret)
     if decoded is None:
         raise unauthorized
-    user_id, issued_at = decoded
+    user_id, session_version = decoded
     async with request.app.state.sessionmaker() as session:
         user = await session.get(db.User, user_id)
     if user is None:
         raise unauthorized
-    if issued_before_password_change(issued_at, user.password_changed_at):
-        raise unauthorized  # the password changed since this sign-in
+    if session_version != user.session_version:
+        raise unauthorized  # signed out everywhere, or the password changed, since this sign-in
     if not user.is_active:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "This account has been disabled", headers={"WWW-Authenticate": "Bearer"}

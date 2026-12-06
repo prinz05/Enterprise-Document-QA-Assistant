@@ -301,7 +301,18 @@ function Workspace({ user, onSignOut }) {
         </form>
       </main>
       )}
-      {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
+      {changingPassword && (
+        <ChangePasswordDialog
+          onClose={() => setChangingPassword(false)}
+          onSignOutEverywhere={async () => {
+            try {
+              await api.logoutAll();
+            } finally {
+              onSignOut();
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

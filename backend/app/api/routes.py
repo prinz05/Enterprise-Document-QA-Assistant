@@ -3,7 +3,6 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
 from pathlib import Path, PurePath
 from typing import Literal
 
@@ -89,7 +88,7 @@ async def ready(request: Request, index: VectorIndex = Depends(get_index)):
 # ---- auth --------------------------------------------------------------
 def _token_response(request: Request, user: db.User) -> TokenOut:
     settings: Settings = request.app.state.settings
-    token = create_token(user.id, request.app.state.jwt_secret, settings.jwt_expire_minutes)
+    token = create_token(user.id, request.app.state.jwt_secret, settings.jwt_expire_minutes, user.session_version)
     return TokenOut(access_token=token, user=UserOut.model_validate(user))
 
 
@@ -142,10 +141,20 @@ async def change_password(
     stored = await session.get(db.User, user.id)
     assert stored is not None
     stored.password_hash = hash_password(body.new_password)
-    stored.password_changed_at = datetime.now(UTC)
+    stored.session_version += 1  # ends every other sign-in; the token below belongs to the new version
     await session.commit()
     logger.info("User %s changed their password", stored.email)
     return _token_response(request, stored)
+
+
+@router.post("/auth/logout-all", status_code=204)
+async def sign_out_everywhere(user: db.User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+    """End every sign-in of this account, including the current one (lost or shared devices)."""
+    stored = await session.get(db.User, user.id)
+    assert stored is not None
+    stored.session_version += 1
+    await session.commit()
+    logger.info("User %s signed out everywhere", stored.email)
 
 
 @router.get("/auth/me", response_model=UserOut)

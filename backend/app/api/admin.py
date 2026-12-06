@@ -6,7 +6,6 @@ with the acting admin and the target, and shows up in the request-id-tagged logs
 
 import asyncio
 import logging
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, func, select
@@ -144,7 +143,7 @@ async def reset_password(
     """Set a new password for a user. Their current sign-ins stop working, so they must sign in again."""
     target = await _get_user(session, user_id)
     target.password_hash = hash_password(body.password)
-    target.password_changed_at = datetime.now(UTC)  # ends the user's current sign-ins
+    target.session_version += 1  # ends the user's current sign-ins
     await session.commit()
     logger.info("ADMIN %s reset the password of %s", admin.email, target.email)
 

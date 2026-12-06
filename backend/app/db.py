@@ -37,8 +37,9 @@ class User(Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # A disabled account cannot sign in and its existing tokens stop working immediately.
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
-    # Sign-ins issued before this moment are rejected, so changing a password ends other sessions.
-    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Carried inside every sign-in token. Increasing it ends all existing sessions
+    # (password change, admin reset, sign out everywhere).
+    session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, auth } from "../api.js";
 import PasswordField from "./PasswordField.jsx";
 
-export default function ChangePasswordDialog({ onClose }) {
+export default function ChangePasswordDialog({ onClose, onSignOutEverywhere }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -53,6 +53,16 @@ export default function ChangePasswordDialog({ onClose }) {
             </button>
             <button type="button" className="link center" onClick={onClose}>
               Cancel
+            </button>
+            <hr className="divider" />
+            <button
+              type="button"
+              className="link center danger"
+              onClick={() => {
+                if (window.confirm("Sign out on every device, including this one?")) onSignOutEverywhere();
+              }}
+            >
+              Sign out on all devices
             </button>
           </>
         )}
