@@ -17,7 +17,7 @@
     "react-markdown": "^9.0.1"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.4",
+    "@vitejs/plugin-react": "^6.3.1",
     "vite": "^6.0.0",
     "vitest": "^2.1.8"
   }
