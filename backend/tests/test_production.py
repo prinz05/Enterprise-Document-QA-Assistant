@@ -43,6 +43,7 @@ def test_a_proper_production_configuration_is_accepted():
         ({"database_url": "postgresql+asyncpg://rag@db:5432/rag"}, "DATABASE_URL"),
         ({"llm_provider": "fake"}, "LLM_PROVIDER"),
         ({"app_base_url": "http://localhost:3000"}, "APP_BASE_URL"),
+        ({"app_base_url": "http://docs.example.com"}, "https"),
         ({"mail_provider": "console"}, "MAIL_PROVIDER"),
         ({"smtp_host": None}, "SMTP_HOST"),
     ],
