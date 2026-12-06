@@ -159,6 +159,7 @@ def test_reset_password(admin_client, admin):
     alice_id = next(u["id"] for u in users if u["email"] == "alice@example.com")
     url = f"/api/admin/users/{alice_id}/reset-password"
     assert admin_client.post(url, json={"password": "short"}, headers=admin).status_code == 422
+    assert admin_client.post(url, json={"password": "password123"}, headers=admin).status_code == 422  # too common
 
     r = admin_client.post(url, json={"password": "brand-new-pass"}, headers=admin)
     assert r.status_code == 204

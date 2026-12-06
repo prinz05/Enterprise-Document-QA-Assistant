@@ -88,6 +88,10 @@ git pull
 docker compose up -d --build
 ```
 
+Dependabot opens grouped weekly pull requests for minor and patch updates. It deliberately ignores major versions of
+React, Vite, Python and Node: upgrade those by hand on a branch, run the full tests and the browser tests, and only then
+change the version in `.github/dependabot.yml` or the Dockerfile.
+
 Database migrations apply on startup (`RUN_MIGRATIONS=true`), under a database lock so replicas starting together run
 them once. Take a Postgres backup first. Migrations only move forward; to roll back, restore the backup.
 

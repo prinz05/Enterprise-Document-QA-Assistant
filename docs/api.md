@@ -4,7 +4,7 @@ Endpoints under `/api/admin` need an admin account (`403` otherwise). All endpoi
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/auth/register` | `{email, password}` → token and user (can be disabled with `ALLOW_REGISTRATION=false`) |
+| `POST` | `/api/auth/register` | `{email, password}` → token and user (can be disabled with `ALLOW_REGISTRATION=false`). Passwords must be 8+ characters and not easy to guess, otherwise `422` with the reason |
 | `GET` | `/api/config` | Public: `{app_name, allow_registration}` for the sign-in screen |
 | `GET` | `/api/auth/invite?token=` | The address an invitation is for (`404` if invalid or expired) |
 | `POST` | `/api/auth/verify-email` | `{token}` from the emailed link: confirms the address, returns a sign-in token |
@@ -64,8 +64,8 @@ Admins see account and document **metadata** only: never other users' conversati
 | `GET` | `/api/admin/users` | All users with document and conversation counts (`limit` ≤ 500, `offset`) |
 | `PATCH` | `/api/admin/users/{id}` | `{is_active?, is_admin?}`: disable/enable an account, grant/revoke admin |
 | `GET` | `/api/admin/audit` | What admins did (invites, disables, role changes, password resets, deletions), newest first |
-| `POST` | `/api/admin/invites` | `{email}` → `{link, expires_in_hours}`: a sign-up link for that address, valid even when registration is closed |
-| `POST` | `/api/admin/users/{id}/reset-password` | `{password}`: set a new password (min 8 characters) |
+| `POST` | `/api/admin/invites` | `{email, send_email?}` → `{link, expires_in_hours, emailed}`: a sign-up link for that address, valid even when registration is closed. With `send_email` it is also mailed; `emailed` says whether that worked, and the link is returned either way |
+| `POST` | `/api/admin/users/{id}/reset-password` | `{password}`: set a new password (same rules as sign-up) |
 | `DELETE` | `/api/admin/users/{id}` | Delete the account with its documents, vectors and conversations |
 | `GET` | `/api/admin/documents` | Every document's metadata, with owner |
 | `DELETE` | `/api/admin/documents/{id}` | Delete any document and its vectors |
