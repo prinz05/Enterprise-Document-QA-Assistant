@@ -14,16 +14,17 @@ const SUGGESTIONS = [
 
 export default function App() {
   const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(Boolean(auth.token()));
+  const [checking, setChecking] = useState(auth.hint());
 
   const signOut = useCallback(() => {
     auth.clear();
     setUser(null);
+    api.logout().catch(() => {}); // asks the server to forget the cookie on this device
   }, []);
 
   useEffect(() => {
     auth.onUnauthorized(signOut);
-    if (!auth.token()) return;
+    if (!auth.hint()) return;
     api
       .me()
       .then(setUser)
@@ -35,8 +36,8 @@ export default function App() {
   if (!user) {
     return (
       <AuthScreen
-        onSignedIn={(token, signedIn) => {
-          auth.save(token);
+        onSignedIn={(_token, signedIn) => {
+          auth.markSignedIn(); // the server already set the HttpOnly cookie; the token itself is not kept
           setUser(signedIn);
         }}
       />

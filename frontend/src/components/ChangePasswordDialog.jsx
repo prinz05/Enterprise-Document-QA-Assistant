@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, auth } from "../api.js";
+import { api } from "../api.js";
 import PasswordField from "./PasswordField.jsx";
 
 export default function ChangePasswordDialog({ onClose, onSignOutEverywhere }) {
@@ -19,8 +19,7 @@ export default function ChangePasswordDialog({ onClose, onSignOutEverywhere }) {
     }
     setBusy(true);
     try {
-      const res = await api.changePassword(current, next);
-      auth.save(res.access_token); // other sign-ins end; this one continues with a fresh token
+      await api.changePassword(current, next); // other sign-ins end; the response refreshes this one's cookie
       setDone(true);
     } catch (err) {
       setError(err.message);

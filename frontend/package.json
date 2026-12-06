@@ -1,7 +1,9 @@
 {
   "name": "enterprise-doc-qa-frontend",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.1.0",
+  "license": "MIT",
+  "author": "Prince Choudhary",
   "type": "module",
   "scripts": {
     "dev": "vite",

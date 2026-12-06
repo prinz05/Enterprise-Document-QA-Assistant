@@ -8,7 +8,18 @@ from datetime import timedelta
 from pathlib import Path, PurePath
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import db, linktokens, services
 from app.auth import (
     DUMMY_HASH,
+    SESSION_COOKIE,
     ahash_password,
     averify_password,
     create_token,
@@ -23,7 +35,7 @@ from app.auth import (
 )
 from app.config import Settings
 from app.rag.graph import RAGAgent
-from app.rag.loader import SUPPORTED_EXTENSIONS
+from app.rag.loader import SUPPORTED_EXTENSIONS, UnsupportedFileError, validate_upload
 from app.rag.vectorstore import VectorIndex
 from app.ratelimit import auth_rate_limit, chat_rate_limit, upload_rate_limit
 from app.schemas import (
@@ -105,10 +117,30 @@ async def ready(request: Request, index: VectorIndex = Depends(get_index)):
 
 
 # ---- auth --------------------------------------------------------------
-def _token_response(request: Request, user: db.User) -> TokenOut:
+def _token_response(request: Request, user: db.User, status_code: int = 200) -> JSONResponse:
+    """The sign-in answer: the token in the body (for API clients) and in an HttpOnly cookie (for the web app,
+    which keeps no token in JavaScript-readable storage)."""
     settings: Settings = request.app.state.settings
     token = create_token(user.id, request.app.state.jwt_secret, settings.jwt_expire_minutes, user.session_version)
-    return TokenOut(access_token=token, user=UserOut.model_validate(user))
+    body = TokenOut(access_token=token, user=UserOut.model_validate(user)).model_dump(mode="json")
+    response = JSONResponse(body, status_code=status_code)
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=settings.jwt_expire_minutes * 60,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/api",
+    )
+    return response
+
+
+@router.post("/auth/logout", status_code=204)
+async def sign_out(response: Response):
+    """Forget the sign-in cookie on this device. (The token itself stays valid until it expires; use
+    ``/auth/logout-all`` to cancel every token.)"""
+    response.delete_cookie(SESSION_COOKIE, path="/api")
 
 
 @router.post("/auth/register", response_model=None, status_code=201, dependencies=[Depends(auth_rate_limit)])
@@ -150,7 +182,7 @@ async def register(
         invite = await linktokens.lookup(session, body.invite_token, "invite")
         if invite:
             await linktokens.use_up(session, invite)
-    return _token_response(request, user)
+    return _token_response(request, user, status_code=201)
 
 
 @router.post("/auth/login", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
@@ -334,12 +366,15 @@ async def change_password(
 
 
 @router.post("/auth/logout-all", status_code=204)
-async def sign_out_everywhere(user: db.User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def sign_out_everywhere(
+    response: Response, user: db.User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     """End every sign-in of this account, including the current one (lost or shared devices)."""
     stored = await session.get(db.User, user.id)
     assert stored is not None
     stored.session_version += 1
     await session.commit()
+    response.delete_cookie(SESSION_COOKIE, path="/api")
     logger.info("User %s signed out everywhere", stored.email)
 
 
@@ -414,6 +449,11 @@ async def upload_documents(
         for f, name in zip(files, names, strict=True):
             path = await _spool_upload(f, name, settings.max_upload_mb, settings.upload_path)
             uploads.append((name, f.content_type, path))
+            try:
+                with path.open("rb") as spooled:
+                    validate_upload(name, spooled)  # does the content match the name? is it a zip bomb?
+            except UnsupportedFileError as exc:
+                raise HTTPException(415, str(exc)) from exc
         records = await services.create_documents(
             session, owner_id=user.id, visibility=visibility, files=[(n, c) for n, c, _ in uploads]
         )

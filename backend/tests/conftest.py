@@ -32,6 +32,27 @@ def settings(tmp_path) -> Settings:
     return make_settings(tmp_path)
 
 
+@pytest.fixture(autouse=True)
+def _api_clients_do_not_keep_cookies(monkeypatch):
+    """The web app signs in with a cookie, and a test client would keep it like a browser does. Most tests
+    want an anonymous request to stay anonymous, so test clients forget cookies unless a test calls
+    ``browser_mode(client)``."""
+    original = TestClient.__init__
+
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self._forget_cookies = lambda response: self.cookies.clear()
+        self.event_hooks["response"].append(self._forget_cookies)
+
+    monkeypatch.setattr(TestClient, "__init__", init)
+
+
+def browser_mode(client: TestClient) -> TestClient:
+    """Make this client keep cookies, like a real browser."""
+    client.event_hooks["response"].remove(client._forget_cookies)
+    return client
+
+
 @pytest.fixture
 def client(settings):
     with TestClient(create_app(settings)) as c:
