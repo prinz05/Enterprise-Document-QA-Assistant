@@ -80,6 +80,7 @@ backend/
       prompts.py       prompts (version is a hash of their text)
       text.py          tokenizer shared by keyword search and offline mode
   migrations/          Alembic migrations
+  loadtest/            load-test script (chat throughput, sign-in storm); see the deployment guide
   eval/
     dataset.jsonl      36 evaluation questions in 5 categories
     run_eval.py        evaluation runner and run-to-run comparison
