@@ -6,13 +6,15 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import db
 from app.config import Settings
-from app.observability import build_run_config, flush_langfuse, summarize_usage
+from app.observability import build_run_config, flush_langfuse, summarize_usage, trace_id_of
 from app.rag.graph import RAGAgent, history_to_messages
 from app.rag.loader import chunk_pages, extract_pages
 from app.rag.prompts import PROMPT_VERSION
@@ -56,9 +58,27 @@ async def process_document(
     semaphore: asyncio.Semaphore,
     *,
     document_id: str,
-    data: bytes,
+    path: Path,
 ) -> None:
-    """Background task: parse, chunk, embed and index one uploaded file, then record the outcome."""
+    """Background task: parse, chunk, embed and index one spooled upload, then record the outcome.
+
+    The spooled file is always deleted when this finishes, whatever the outcome.
+    """
+    try:
+        await _process_document(sessionmaker, index, settings, semaphore, document_id=document_id, path=path)
+    finally:
+        path.unlink(missing_ok=True)
+
+
+async def _process_document(
+    sessionmaker: async_sessionmaker,
+    index: VectorIndex,
+    settings: Settings,
+    semaphore: asyncio.Semaphore,
+    *,
+    document_id: str,
+    path: Path,
+) -> None:
     async with semaphore, sessionmaker() as session:
         record = await session.get(db.Document, document_id)
         if record is None:  # deleted before processing started
@@ -66,7 +86,8 @@ async def process_document(
         filename, indexed_visibility = record.filename, record.visibility
         try:
             # Parsing large PDFs is CPU-bound: keep it off the event loop.
-            pages = await asyncio.to_thread(extract_pages, filename, data)
+            data = await asyncio.to_thread(path.read_bytes)
+            pages = await asyncio.to_thread(partial(extract_pages, filename, data, ocr=settings.ocr_enabled))
             chunks = chunk_pages(
                 pages,
                 document_id=document_id,
@@ -101,6 +122,22 @@ async def process_document(
             current.num_pages = len(pages)
             current.num_chunks = len(chunks)
         await session.commit()
+
+
+def remove_stale_uploads(directory: Path, max_age_hours: int = 24) -> int:
+    """Delete spooled uploads left behind by a crash. Their documents are marked failed on startup anyway."""
+    if not directory.is_dir():
+        return 0
+    cutoff = time.time() - max_age_hours * 3600
+    removed = 0
+    for path in directory.glob("*.upload"):
+        try:
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 async def fail_interrupted_documents(sessionmaker: async_sessionmaker) -> None:
@@ -220,6 +257,7 @@ async def chat_turn_events(
         "rewritten_query": result.get("query") if result.get("query") != question else None,
         "latency_ms": latency_ms,
         "usage": usage,
+        "trace_id": trace_id_of(config),
     }
 
 
