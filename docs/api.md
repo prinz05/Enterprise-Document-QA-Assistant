@@ -28,7 +28,7 @@ All endpoints except `/api/health`, `/api/health/ready` and the sign-in endpoint
 | `conversation` | `conversation_id` | Immediately |
 | `status` | `step`, `label` (e.g. `retrieve`, "Searching documents") | As each graph node starts |
 | `token` | `text` | Each chunk of the answer from the `generate` node |
-| `done` | Same fields as `POST /api/chat` | After the turn is saved |
+| `done` | Same fields as `POST /api/chat`, including `trace_id` (the Langfuse trace, `null` when tracing is off) | After the turn is saved |
 | `error` | `detail` | If the turn fails (no partial turn is saved) |
 
 ```bash

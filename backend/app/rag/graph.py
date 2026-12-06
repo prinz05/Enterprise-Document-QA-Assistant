@@ -127,6 +127,8 @@ class RAGAgent:
         return {"documents": docs}
 
     async def rerank(self, state: RAGState) -> RAGState:
+        if self.reranker is None:  # the node is only wired in when a reranker exists
+            return {}
         docs = await self.reranker.rerank(state["query"], state.get("documents") or [], self.k)
         return {"documents": docs}
 

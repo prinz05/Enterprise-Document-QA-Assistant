@@ -1,8 +1,9 @@
 import asyncio
 import json
 import logging
+import uuid
 from collections.abc import AsyncIterator
-from pathlib import PurePath
+from pathlib import Path, PurePath
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, Request, UploadFile, status
@@ -138,15 +139,26 @@ async def _own_document(session: AsyncSession, document_id: str, user: db.User) 
     return doc
 
 
-async def _read_limited(f: UploadFile, name: str, max_mb: int) -> bytes:
-    """Read an upload in chunks, rejecting it as soon as it passes the limit."""
+async def _spool_upload(f: UploadFile, name: str, max_mb: int, directory: Path) -> Path:
+    """Copy an upload to disk in chunks, rejecting it as soon as it passes the limit.
+
+    Spooling keeps queued uploads out of memory; the file is read again (and deleted) when indexing starts.
+    """
     limit = max_mb * 1024 * 1024
-    buffer = bytearray()
-    while chunk := await f.read(1024 * 1024):
-        buffer += chunk
-        if len(buffer) > limit:
-            raise HTTPException(413, f"'{name}' exceeds {max_mb} MB")
-    return bytes(buffer)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{uuid.uuid4().hex}.upload"
+    size = 0
+    try:
+        with path.open("wb") as out:
+            while chunk := await f.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, f"'{name}' exceeds {max_mb} MB")
+                out.write(chunk)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return path
 
 
 @router.post("/documents", response_model=list[DocumentOut], status_code=status.HTTP_202_ACCEPTED)
@@ -161,18 +173,24 @@ async def upload_documents(
     settings: Settings = Depends(get_settings),
 ):
     """Accept the files and index them in the background; poll GET /documents for their status."""
-    uploads = []
-    for f in files:
-        name = f.filename or "upload"
+    names = [f.filename or "upload" for f in files]
+    for name in names:
         if PurePath(name).suffix.lower() not in SUPPORTED_EXTENSIONS:
             raise HTTPException(415, f"'{name}' is not supported. Supported: {', '.join(sorted(SUPPORTED_EXTENSIONS))}")
-        data = await _read_limited(f, name, settings.max_upload_mb)
-        uploads.append((name, f.content_type, data))
 
-    records = await services.create_documents(
-        session, owner_id=user.id, visibility=visibility, files=[(n, c) for n, c, _ in uploads]
-    )
-    for record, (_, _, data) in zip(records, uploads, strict=True):
+    uploads: list[tuple[str, str | None, Path]] = []
+    try:
+        for f, name in zip(files, names, strict=True):
+            path = await _spool_upload(f, name, settings.max_upload_mb, settings.upload_path)
+            uploads.append((name, f.content_type, path))
+        records = await services.create_documents(
+            session, owner_id=user.id, visibility=visibility, files=[(n, c) for n, c, _ in uploads]
+        )
+    except BaseException:
+        for _, _, path in uploads:  # nothing was queued: don't leave the files behind
+            path.unlink(missing_ok=True)
+        raise
+    for record, (_, _, path) in zip(records, uploads, strict=True):
         background.add_task(
             services.process_document,
             request.app.state.sessionmaker,
@@ -180,7 +198,7 @@ async def upload_documents(
             settings,
             request.app.state.ingest_semaphore,
             document_id=record.id,
-            data=data,
+            path=path,
         )
     return [_document_out(r, user.email) for r in records]
 

@@ -64,6 +64,15 @@ def build_run_config(
     return {"callbacks": callbacks, "metadata": meta, "run_name": "rag_agent"}, usage
 
 
+def trace_id_of(config: dict) -> str | None:
+    """The Langfuse trace id of a finished run, or None when tracing is off."""
+    for callback in config.get("callbacks", []):
+        trace_id = getattr(callback, "last_trace_id", None)
+        if isinstance(trace_id, str):
+            return trace_id
+    return None
+
+
 def summarize_usage(usage: UsageMetadataCallbackHandler, settings: Settings) -> dict:
     input_tokens = sum(u.get("input_tokens", 0) for u in usage.usage_metadata.values())
     output_tokens = sum(u.get("output_tokens", 0) for u in usage.usage_metadata.values())

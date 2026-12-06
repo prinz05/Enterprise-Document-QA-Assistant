@@ -1,6 +1,8 @@
 """Application settings, loaded from environment variables / .env."""
 
+import tempfile
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -55,6 +57,11 @@ class Settings(BaseSettings):
     max_query_rewrites: int = 1
     history_turns: int = 6
     max_upload_mb: int = 25
+    # Read scanned PDF pages (no text layer) with Tesseract OCR. Needs the optional packages in
+    # requirements-ocr.txt and the Tesseract program (docker: build with INSTALL_OCR=true).
+    ocr_enabled: bool = False
+    # Where uploads wait on disk until they are indexed. Empty = a folder in the system temp directory.
+    upload_dir: str = ""
     # "hybrid" = dense vectors + keyword (BM25-style sparse) vectors fused with RRF; "dense" = vectors only.
     retrieval_mode: str = "hybrid"
     # Reranking: "none", "bedrock" (needs bedrock_rerank_model_arn) or "lexical" (offline keyword overlap).
@@ -74,6 +81,10 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
     langfuse_host: str = "https://cloud.langfuse.com"
+
+    @property
+    def upload_path(self) -> Path:
+        return Path(self.upload_dir) if self.upload_dir else Path(tempfile.gettempdir()) / "docqa-uploads"
 
     @property
     def langfuse_enabled(self) -> bool:

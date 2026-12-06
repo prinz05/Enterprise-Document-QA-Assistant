@@ -7,6 +7,15 @@ WORKDIR /app
 COPY requirements.txt constraints.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
+# Optional OCR for scanned PDFs: docker build --build-arg INSTALL_OCR=true ./backend  (then set OCR_ENABLED=true)
+ARG INSTALL_OCR=false
+COPY requirements-ocr.txt ./
+RUN if [ "$INSTALL_OCR" = "true" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends tesseract-ocr \
+      && rm -rf /var/lib/apt/lists/* \
+      && pip install --no-cache-dir -r requirements-ocr.txt; \
+    fi
+
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
