@@ -89,9 +89,43 @@ class UserOut(BaseModel):
 
     id: str
     email: str
+    is_admin: bool = False
 
 
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserOut
+
+
+# ---- admin ----------------------------------------------------------------
+class AdminUserOut(BaseModel):
+    id: str
+    email: str
+    is_admin: bool
+    is_active: bool
+    created_at: datetime
+    document_count: int
+    conversation_count: int
+
+
+class AdminUserUpdate(BaseModel):
+    is_active: bool | None = None
+    is_admin: bool | None = None
+
+
+class PasswordReset(BaseModel):
+    password: str = Field(min_length=8, max_length=200)
+
+
+class AdminStats(BaseModel):
+    users: int
+    active_users: int
+    admins: int
+    documents: int
+    documents_ready: int
+    conversations: int
+    messages: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float

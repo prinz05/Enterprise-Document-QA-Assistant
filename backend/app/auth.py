@@ -86,4 +86,15 @@ async def current_user(
         user = await session.get(db.User, user_id)
     if user is None:
         raise unauthorized
+    if not user.is_active:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "This account has been disabled", headers={"WWW-Authenticate": "Bearer"}
+        )
+    return user
+
+
+async def require_admin(user: db.User = Depends(current_user)) -> db.User:
+    """Only admins pass; the flag is re-read from the database on every request."""
+    if not user.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin access required")
     return user

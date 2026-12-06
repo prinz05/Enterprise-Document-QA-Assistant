@@ -117,6 +117,8 @@ async def login(body: Credentials, request: Request, session: AsyncSession = Dep
     password_ok = verify_password(body.password, stored_hash)
     if user is None or not password_ok:
         raise HTTPException(401, "Incorrect email or password")
+    if not user.is_active:
+        raise HTTPException(403, "This account has been disabled")
     return _token_response(request, user)
 
 

@@ -52,6 +52,7 @@ export default function Sidebar({
   onDeleteDocument,
   onSetVisibility,
   onSignOut,
+  onOpenAdmin,
 }) {
   const fileRef = useRef(null);
   const [uploading, setUploading] = useState(false);
@@ -79,6 +80,11 @@ export default function Sidebar({
           Sign out
         </button>
       </div>
+      {user.is_admin && (
+        <button className="admin-link" onClick={onOpenAdmin}>
+          Admin panel
+        </button>
+      )}
 
       <button className="primary" onClick={onNew}>
         + New chat

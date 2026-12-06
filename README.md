@@ -29,6 +29,7 @@ the answers.</sub>
 - **Per-user access.** Sign-in with JWT; documents are private or shared, and searches are filtered per user in Qdrant.
 - **Background ingestion.** PDF, DOCX, Markdown and text are parsed, chunked, embedded and indexed after upload, with live status. Scanned PDFs can be read with optional OCR (`OCR_ENABLED`, see [Configuration](docs/configuration.md)).
 - **Streaming.** Answers stream over Server-Sent Events, with each agent step shown as it runs.
+- **Admin panel.** Create the first admin with `ADMIN_EMAIL` / `ADMIN_PASSWORD`; admins manage users (disable, promote, reset password, delete) and documents without seeing anyone's chats.
 - **Hardened by default.** Login rate limiting, server-generated conversation ids, chunked upload limits, security headers, a non-root container, readiness checks and request-id logging. See [Operations and security notes](docs/architecture.md#operations-and-security-notes).
 - **Measured quality.** Langfuse tracing and a 36-question eval set track accuracy, latency and cost across changes.
 

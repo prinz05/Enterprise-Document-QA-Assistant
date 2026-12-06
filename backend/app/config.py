@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     jwt_secret: str | None = None
     jwt_expire_minutes: int = 720
     allow_registration: bool = True
+    # Creates this account as an admin at startup if it does not exist (or promotes it if it does).
+    # The password is only used when creating the account; it never overwrites an existing one.
+    admin_email: str | None = None
+    admin_password: str | None = None
     # Max login/register attempts per client IP per minute (0 disables the limit).
     auth_rate_limit_per_minute: int = 20
 

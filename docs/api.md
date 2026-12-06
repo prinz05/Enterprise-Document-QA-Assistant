@@ -1,6 +1,6 @@
 # API
 
-All endpoints except `/api/health`, `/api/health/ready` and the sign-in endpoints need an `Authorization: Bearer <token>` header.
+Endpoints under `/api/admin` need an admin account (`403` otherwise). All endpoints except `/api/health`, `/api/health/ready` and the sign-in endpoints need an `Authorization: Bearer <token>` header.
 
 | Method | Path | Description |
 |---|---|---|
@@ -43,3 +43,21 @@ The chat UI shows each step while the agent searches, renders the answer as it s
 Stop button that cancels the request.
 
 [Back to README](../README.md)
+
+## Admin endpoints
+
+Require an admin; the admin flag is re-checked on every request, so revoking it takes effect immediately.
+Admins see account and document **metadata** only: never other users' conversations or document text.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/admin/stats` | User, document, conversation and message counts; total tokens and cost |
+| `GET` | `/api/admin/users` | All users with document and conversation counts (`limit` ≤ 500, `offset`) |
+| `PATCH` | `/api/admin/users/{id}` | `{is_active?, is_admin?}`: disable/enable an account, grant/revoke admin |
+| `POST` | `/api/admin/users/{id}/reset-password` | `{password}`: set a new password (min 8 characters) |
+| `DELETE` | `/api/admin/users/{id}` | Delete the account with its documents, vectors and conversations |
+| `GET` | `/api/admin/documents` | Every document's metadata, with owner |
+| `DELETE` | `/api/admin/documents/{id}` | Delete any document and its vectors |
+
+An admin cannot disable, demote or delete their own account, so there is always at least one admin.
+A disabled user gets `403` at sign-in, and their existing tokens stop working at once (`401`).

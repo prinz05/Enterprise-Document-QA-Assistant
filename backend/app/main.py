@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.admin import router as admin_router
 from app.api.routes import router
 from app.auth import resolve_jwt_secret
 from app.config import Settings, get_settings
@@ -15,7 +16,7 @@ from app.rag.llm import get_chat_model, get_embeddings, get_grader_model
 from app.rag.rerank import get_reranker
 from app.rag.vectorstore import VectorIndex
 from app.ratelimit import RateLimiter
-from app.services import fail_interrupted_documents, remove_stale_uploads
+from app.services import ensure_admin, fail_interrupted_documents, remove_stale_uploads
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -29,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await run_migrations(settings.database_url)
         engine = make_engine(settings.database_url)
         sessionmaker = make_sessionmaker(engine)
+        await ensure_admin(sessionmaker, settings)
         await fail_interrupted_documents(sessionmaker)
         await asyncio.to_thread(remove_stale_uploads, settings.upload_path)
         index = VectorIndex(settings, get_embeddings(settings))
@@ -62,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.add_middleware(RequestIdMiddleware)
     app.include_router(router)
+    app.include_router(admin_router)
     return app
 
 

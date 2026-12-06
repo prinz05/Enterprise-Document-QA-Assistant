@@ -124,6 +124,29 @@ async def _process_document(
         await session.commit()
 
 
+async def ensure_admin(sessionmaker: async_sessionmaker, settings: Settings) -> None:
+    """Create or promote the account named by ADMIN_EMAIL. An existing password is never changed."""
+    if not settings.admin_email:
+        return
+    from app.auth import hash_password  # local import: auth imports db, services must stay import-light
+
+    email = settings.admin_email.strip().lower()
+    async with sessionmaker() as session:
+        user = await session.scalar(select(db.User).where(db.User.email == email))
+        if user is None:
+            if not settings.admin_password or len(settings.admin_password) < 8:
+                logger.warning("ADMIN_EMAIL is set but ADMIN_PASSWORD is missing or too short: no admin created.")
+                return
+            session.add(db.User(email=email, password_hash=hash_password(settings.admin_password), is_admin=True))
+            logger.info("Created admin account %s", email)
+        else:
+            if settings.admin_password:
+                logger.info("Admin %s already exists: ADMIN_PASSWORD is ignored (reset it in the admin panel).", email)
+            user.is_admin, user.is_active = True, True
+            logger.info("Account %s is an admin", email)
+        await session.commit()
+
+
 def remove_stale_uploads(directory: Path, max_age_hours: int = 24) -> int:
     """Delete spooled uploads left behind by a crash. Their documents are marked failed on startup anyway."""
     if not directory.is_dir():

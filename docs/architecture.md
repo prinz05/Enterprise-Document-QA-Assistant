@@ -128,3 +128,4 @@ assistant message in PostgreSQL and shown in the UI.
 - **Tracing:** with Langfuse on, chat responses include a `trace_id` to find the run in Langfuse.
 - **Types:** `mypy` runs in CI alongside `ruff` and the tests.
 - Not covered: a cache for full answers (answers depend on each user's documents, so caching them is easy to get wrong).
+- **Admins.** `users.is_admin` / `users.is_active` (migration `0002`). Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to create the first admin at startup; after that, admins can promote others in the **Admin panel** (shown in the sidebar for admins). Admins manage accounts and see document metadata, but cannot read other users' conversations or search their private documents. Every admin action is written to the log with the admin's email. To recover access if the only admin forgot their password, set `ADMIN_EMAIL` to another registered account and restart: it is promoted.

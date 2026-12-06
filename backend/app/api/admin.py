@@ -1,0 +1,209 @@
+"""Admin endpoints: manage users and see document metadata.
+
+By design admins never see other users' conversations or document text. Every action is logged
+with the acting admin and the target, and shows up in the request-id-tagged logs.
+"""
+
+import asyncio
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import db
+from app.api.routes import get_index, get_session
+from app.auth import hash_password, require_admin
+from app.rag.vectorstore import VectorIndex
+from app.schemas import AdminStats, AdminUserOut, AdminUserUpdate, DocumentOut, PasswordReset
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+async def _get_user(session: AsyncSession, user_id: str) -> db.User:
+    user = await session.get(db.User, user_id)
+    if user is None:
+        raise HTTPException(404, "User not found")
+    return user
+
+
+def _not_self(admin: db.User, target: db.User, action: str) -> None:
+    if admin.id == target.id:
+        raise HTTPException(400, f"You can't {action} your own account. Ask another admin.")
+
+
+@router.get("/stats", response_model=AdminStats)
+async def stats(admin: db.User = Depends(require_admin), session: AsyncSession = Depends(get_session)):
+    async def count(statement) -> int:
+        return int(await session.scalar(statement) or 0)
+
+    usage = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(db.Message.input_tokens), 0),
+                func.coalesce(func.sum(db.Message.output_tokens), 0),
+                func.coalesce(func.sum(db.Message.cost_usd), 0.0),
+            )
+        )
+    ).one()
+    return AdminStats(
+        users=await count(select(func.count(db.User.id))),
+        active_users=await count(select(func.count(db.User.id)).where(db.User.is_active.is_(True))),
+        admins=await count(select(func.count(db.User.id)).where(db.User.is_admin.is_(True))),
+        documents=await count(select(func.count(db.Document.id))),
+        documents_ready=await count(select(func.count(db.Document.id)).where(db.Document.status == "ready")),
+        conversations=await count(select(func.count(db.Conversation.id))),
+        messages=await count(select(func.count(db.Message.id))),
+        input_tokens=int(usage[0]),
+        output_tokens=int(usage[1]),
+        cost_usd=round(float(usage[2]), 6),
+    )
+
+
+@router.get("/users", response_model=list[AdminUserOut])
+async def list_users(
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    admin: db.User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+):
+    docs = select(db.Document.owner_id, func.count().label("n")).group_by(db.Document.owner_id).subquery()
+    convs = select(db.Conversation.user_id, func.count().label("n")).group_by(db.Conversation.user_id).subquery()
+    rows = await session.execute(
+        select(db.User, func.coalesce(docs.c.n, 0), func.coalesce(convs.c.n, 0))
+        .outerjoin(docs, docs.c.owner_id == db.User.id)
+        .outerjoin(convs, convs.c.user_id == db.User.id)
+        .order_by(db.User.created_at)
+        .limit(limit)
+        .offset(offset)
+    )
+    return [
+        AdminUserOut(
+            id=u.id,
+            email=u.email,
+            is_admin=u.is_admin,
+            is_active=u.is_active,
+            created_at=u.created_at,
+            document_count=int(d),
+            conversation_count=int(c),
+        )
+        for u, d, c in rows.all()
+    ]
+
+
+@router.patch("/users/{user_id}", response_model=AdminUserOut)
+async def update_user(
+    user_id: str,
+    body: AdminUserUpdate,
+    admin: db.User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+):
+    """Disable/enable an account or grant/revoke admin. Admins can't change their own flags,
+    which also guarantees there is always at least one admin."""
+    target = await _get_user(session, user_id)
+    if body.is_active is not None and body.is_active != target.is_active:
+        _not_self(admin, target, "disable" if not body.is_active else "enable")
+        target.is_active = body.is_active
+        logger.info("ADMIN %s %s user %s", admin.email, "enabled" if body.is_active else "disabled", target.email)
+    if body.is_admin is not None and body.is_admin != target.is_admin:
+        _not_self(admin, target, "change the admin role of")
+        target.is_admin = body.is_admin
+        verb = "granted" if body.is_admin else "revoked"
+        logger.info("ADMIN %s %s admin role of %s", admin.email, verb, target.email)
+    await session.commit()
+    return await _user_out(session, target)
+
+
+async def _user_out(session: AsyncSession, user: db.User) -> AdminUserOut:
+    documents = await session.scalar(
+        select(func.count()).select_from(db.Document).where(db.Document.owner_id == user.id)
+    )
+    conversations = await session.scalar(
+        select(func.count()).select_from(db.Conversation).where(db.Conversation.user_id == user.id)
+    )
+    return AdminUserOut(
+        id=user.id,
+        email=user.email,
+        is_admin=user.is_admin,
+        is_active=user.is_active,
+        created_at=user.created_at,
+        document_count=int(documents or 0),
+        conversation_count=int(conversations or 0),
+    )
+
+
+@router.post("/users/{user_id}/reset-password", status_code=204)
+async def reset_password(
+    user_id: str,
+    body: PasswordReset,
+    admin: db.User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+):
+    """Set a new password for a user. (Their existing sign-ins stay valid until they expire.)"""
+    target = await _get_user(session, user_id)
+    target.password_hash = hash_password(body.password)
+    await session.commit()
+    logger.info("ADMIN %s reset the password of %s", admin.email, target.email)
+
+
+@router.delete("/users/{user_id}", status_code=204)
+async def delete_user(
+    user_id: str,
+    admin: db.User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+    index: VectorIndex = Depends(get_index),
+):
+    """Delete an account with all its documents (and their vectors) and conversations."""
+    target = await _get_user(session, user_id)
+    _not_self(admin, target, "delete")
+    document_ids = (await session.scalars(select(db.Document.id).where(db.Document.owner_id == target.id))).all()
+    for document_id in document_ids:  # vectors first, as in a normal document delete
+        await asyncio.to_thread(index.delete_document, document_id)
+    conversation_ids = select(db.Conversation.id).where(db.Conversation.user_id == target.id)
+    await session.execute(delete(db.Message).where(db.Message.conversation_id.in_(conversation_ids)))
+    await session.execute(delete(db.Conversation).where(db.Conversation.user_id == target.id))
+    await session.execute(delete(db.Document).where(db.Document.owner_id == target.id))
+    await session.execute(delete(db.User).where(db.User.id == target.id))
+    await session.commit()
+    logger.info("ADMIN %s deleted user %s and %d document(s)", admin.email, target.email, len(document_ids))
+
+
+@router.get("/documents", response_model=list[DocumentOut])
+async def list_documents(
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    admin: db.User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+):
+    """Every document's metadata (never its text), whoever owns it."""
+    rows = await session.execute(
+        select(db.Document, db.User.email)
+        .join(db.User, db.User.id == db.Document.owner_id)
+        .order_by(db.Document.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    out = []
+    for doc, email in rows.all():
+        item = DocumentOut.model_validate(doc)
+        item.owner_email = email
+        out.append(item)
+    return out
+
+
+@router.delete("/documents/{document_id}", status_code=204)
+async def delete_document(
+    document_id: str,
+    admin: db.User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+    index: VectorIndex = Depends(get_index),
+):
+    doc = await session.get(db.Document, document_id)
+    if doc is None:
+        raise HTTPException(404, "Document not found")
+    await asyncio.to_thread(index.delete_document, document_id)
+    filename = doc.filename
+    await session.delete(doc)
+    await session.commit()
+    logger.info("ADMIN %s deleted document %s (%s)", admin.email, document_id, filename)
