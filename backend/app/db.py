@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false, true
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -33,7 +33,41 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(300))
+    # Admins manage users and see document metadata (never other users' chats or document text).
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # A disabled account cannot sign in and its existing tokens stop working immediately.
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Carried inside every sign-in token. Increasing it ends all existing sessions
+    # (password change, admin reset, sign out everywhere).
+    # False until the user clicks the link we email them (only when REQUIRE_EMAIL_VERIFICATION is on).
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LinkToken(Base):
+    """A single-use emailed link (verify / reset / invite). Only the hash of the token is stored."""
+
+    __tablename__ = "link_tokens"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    purpose: Mapped[str] = mapped_column(String(20), index=True)
+    # user id for verify/reset, the invited email for invitations
+    subject: Mapped[str] = mapped_column(String(320), index=True)
+    extra: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AuditEntry(Base):
+    """What an admin did. Plain text, not foreign keys, so entries survive deleting the people involved."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    actor: Mapped[str] = mapped_column(String(320))
+    action: Mapped[str] = mapped_column(String(60))
+    target: Mapped[str] = mapped_column(String(500))
 
 
 class Conversation(Base):
@@ -66,7 +100,7 @@ class Message(Base):
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 

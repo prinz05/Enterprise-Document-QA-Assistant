@@ -5,12 +5,15 @@ from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "Enterprise Document Q&A Assistant"
+    # "production" makes the server refuse to start with insecure defaults (see production_problems()).
+    environment: str = "development"
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:3000"]
 
     # --- LLM / embeddings -------------------------------------------------
@@ -47,8 +50,43 @@ class Settings(BaseSettings):
     jwt_secret: str | None = None
     jwt_expire_minutes: int = 720
     allow_registration: bool = True
+    # Creates this account as an admin at startup if it does not exist (or promotes it if it does).
+    # The password is only used when creating the account; it never overwrites an existing one.
+    admin_email: str | None = None
+    admin_password: str | None = None
     # Max login/register attempts per client IP per minute (0 disables the limit).
     auth_rate_limit_per_minute: int = 20
+    # Per signed-in user. Every question costs model calls, so these protect your bill. 0 disables a limit.
+    chat_rate_limit_per_minute: int = 20
+    upload_rate_limit_per_hour: int = 30
+    max_files_per_upload: int = 20
+    # Most tokens (input + output) one user may use per UTC day. 0 = unlimited.
+    daily_token_budget_per_user: int = 0
+    # Questions one user may have running at once, so parallel requests can't slip past the daily budget.
+    max_concurrent_chats_per_user: int = 2
+    # Chunks (what embedding costs scale with) one user may index per UTC day. 0 = unlimited.
+    daily_indexed_chunks_per_user: int = 0
+    # Only these email domains may register themselves (empty = any). Invited emails are exempt.
+    allowed_email_domains: list[str] = []
+    # Invitation links created by admins stay valid this long.
+    invite_expire_hours: int = 168
+    # Public address of the web app, used in links (invitations and emails).
+    app_base_url: str = "http://localhost:3000"
+    # New self-registered accounts must click a link emailed to them before they can sign in.
+    # Also makes sign-up answers identical whether or not the email already has an account.
+    require_email_verification: bool = False
+
+    # --- Email (verification links, password resets) ----------------------
+    # "console" only logs the email (development), "smtp" sends it, "none" sends nothing.
+    mail_provider: str = "console"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str = "no-reply@localhost"
+    smtp_starttls: bool = True
+    reset_expire_minutes: int = 60
+    verify_expire_hours: int = 24
 
     # --- RAG tuning -------------------------------------------------------
     chunk_size: int = 1000
@@ -81,6 +119,29 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
     langfuse_host: str = "https://cloud.langfuse.com"
+
+    def production_problems(self) -> list[str]:
+        """Insecure settings that must not reach production. Empty when ENVIRONMENT is not "production"."""
+        if self.environment.lower() != "production":
+            return []
+        problems = []
+        if not self.jwt_secret or len(self.jwt_secret.encode()) < 32:
+            problems.append("JWT_SECRET must be set to a random value of at least 32 characters")
+        try:
+            database_password = make_url(self.database_url).password
+        except Exception:
+            database_password = None
+        if database_password in (None, "", "rag"):
+            problems.append("DATABASE_URL must use a real database password (not the default 'rag')")
+        if self.llm_provider == "fake":
+            problems.append("LLM_PROVIDER=fake is for offline demos only")
+        if "localhost" in self.app_base_url or "127.0.0.1" in self.app_base_url:
+            problems.append("APP_BASE_URL still points at localhost: emailed and invitation links would not work")
+        if self.mail_provider == "console":
+            problems.append("MAIL_PROVIDER=console only logs emails: use smtp so password resets can reach users")
+        if self.mail_provider == "smtp" and not self.smtp_host:
+            problems.append("MAIL_PROVIDER=smtp requires SMTP_HOST")
+        return problems
 
     @property
     def upload_path(self) -> Path:

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { firstName } from "../format.js";
 
 function DocumentItem({ doc, isOwner, onDelete, onSetVisibility }) {
   const shared = doc.visibility === "shared";
@@ -52,6 +53,8 @@ export default function Sidebar({
   onDeleteDocument,
   onSetVisibility,
   onSignOut,
+  onOpenAdmin,
+  onChangePassword,
 }) {
   const fileRef = useRef(null);
   const [uploading, setUploading] = useState(false);
@@ -72,13 +75,21 @@ export default function Sidebar({
   return (
     <aside className="sidebar">
       <div className="account">
-        <span className="muted" title={user.email}>
-          {user.email}
-        </span>
-        <button className="link" onClick={onSignOut}>
-          Sign out
-        </button>
+        <span className="muted">{firstName(user.email)}</span>
+        <div className="account-actions">
+          <button className="link" onClick={onChangePassword}>
+            Password
+          </button>
+          <button className="link" onClick={onSignOut}>
+            Sign out
+          </button>
+        </div>
       </div>
+      {user.is_admin && (
+        <button className="admin-link" onClick={onOpenAdmin}>
+          Admin panel
+        </button>
+      )}
 
       <button className="primary" onClick={onNew}>
         + New chat

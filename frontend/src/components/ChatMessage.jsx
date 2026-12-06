@@ -1,5 +1,6 @@
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { money } from "../format.js";
 
 function Citation({ c }) {
   const [open, setOpen] = useState(false);
@@ -40,8 +41,7 @@ export default function ChatMessage({ message }) {
 
       {m.role === "assistant" && m.latency_ms != null && (
         <div className="meta muted">
-          {(m.latency_ms / 1000).toFixed(2)} s · {m.input_tokens ?? 0} in / {m.output_tokens ?? 0} out tokens · $
-          {(m.cost_usd ?? 0).toFixed(4)}
+          {(m.latency_ms / 1000).toFixed(2)} s · {m.input_tokens ?? 0} in / {m.output_tokens ?? 0} out tokens · {money(m.cost_usd)}
           {m.rewritten_query && <> · searched: “{m.rewritten_query}”</>}
         </div>
       )}

@@ -29,6 +29,9 @@ the answers.</sub>
 - **Per-user access.** Sign-in with JWT; documents are private or shared, and searches are filtered per user in Qdrant.
 - **Background ingestion.** PDF, DOCX, Markdown and text are parsed, chunked, embedded and indexed after upload, with live status. Scanned PDFs can be read with optional OCR (`OCR_ENABLED`, see [Configuration](docs/configuration.md)).
 - **Streaming.** Answers stream over Server-Sent Events, with each agent step shown as it runs.
+- **Usage limits and invitations.** Per-user rate limits and a daily token budget protect your model bill; sign-up can be open, limited to your email domains, or invitation-only.
+- **Email verification and password reset.** Optional verified sign-up, forgot-password links, and no way to probe which emails have accounts. Set `MAIL_PROVIDER=smtp` to send real mail.
+- **Admin panel.** Create the first admin with `ADMIN_EMAIL` / `ADMIN_PASSWORD`; admins manage users (disable, promote, reset password, delete) and documents without seeing anyone's chats.
 - **Hardened by default.** Login rate limiting, server-generated conversation ids, chunked upload limits, security headers, a non-root container, readiness checks and request-id logging. See [Operations and security notes](docs/architecture.md#operations-and-security-notes).
 - **Measured quality.** Langfuse tracing and a 36-question eval set track accuracy, latency and cost across changes.
 
@@ -50,6 +53,9 @@ See [Architecture](docs/architecture.md) for the agent workflow, retrieval and i
 ## Quick start (Docker)
 
 1. Enable a Claude model and `amazon.titan-embed-text-v2:0` in the AWS Bedrock console for your region.
+   Model ids depend on the region and routing: for example `us.anthropic.claude-opus-5-5` in the US, or
+   `global.anthropic.claude-opus-5-5` from other regions. Copy the exact id from the console into
+   `BEDROCK_CHAT_MODEL_ID`. A new AWS account may need to be upgraded before Anthropic models are allowed.
 2. Configure:
    ```bash
    cp .env.example .env
@@ -62,11 +68,25 @@ See [Architecture](docs/architecture.md) for the agent workflow, retrieval and i
 4. Open http://localhost:3000, create an account, upload documents from `sample_docs/` (or your own), and
    ask questions. API docs: http://localhost:8000/docs
 
+To make yourself the first admin, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` before the first start (see
+[Configuration](docs/configuration.md)), then remove `ADMIN_PASSWORD` afterwards.
+
+With the default `MAIL_PROVIDER=console`, emails (verification and password-reset links) are only printed in the
+backend log: read them with `docker compose logs backend`. Set `MAIL_PROVIDER=smtp` to send real mail.
+
 Postgres and Qdrant are published on `127.0.0.1` only. The backend reports readiness at `/api/health/ready`, and `docker compose` waits for it before starting the frontend.
 
 The backend applies database migrations on startup. If you ran an earlier version of this project, reset
 its data once with `docker compose down -v`: earlier versions created tables without Alembic and stored
 vectors without keyword vectors.
+
+### Before real use
+
+`ENVIRONMENT=production` makes the server refuse to start until these are safe: a random `JWT_SECRET` (32+
+characters), a non-default `POSTGRES_PASSWORD`, a real model (`LLM_PROVIDER` not `fake`), SMTP mail, and an
+`APP_BASE_URL` that is your real address. Also consider `ALLOW_REGISTRATION=false` (invitation-only),
+`REQUIRE_EMAIL_VERIFICATION=true` and a `DAILY_TOKEN_BUDGET_PER_USER` to cap your model bill. Put HTTPS in front
+of the frontend. Rate limits are per process, so with several replicas also limit at your proxy.
 
 > No AWS account? Set `LLM_PROVIDER=fake` to run the full pipeline offline with a deterministic
 > stand-in model and embeddings.
@@ -106,7 +126,7 @@ answers with the best-matching source sentence. They cover auth, access control 
 ingestion, hybrid search, reranking, streaming, migrations and the consistency of the eval dataset. CI also
 runs the migration tests against PostgreSQL.
 
-Frontend tests (Vitest) cover the streaming parser:
+Frontend tests (Vitest) cover the streaming parser, number and name formatting, link parsing and a first render of the sign-in and admin dialogs:
 
 ```bash
 cd frontend

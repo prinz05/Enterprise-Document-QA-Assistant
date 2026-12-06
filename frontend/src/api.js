@@ -68,7 +68,15 @@ async function chatStream(question, conversationId, onEvent, signal) {
 }
 
 export const api = {
-  register: (email, password) => request("/api/auth/register", json("POST", { email, password })),
+  publicConfig: () => request("/api/config"),
+  register: (email, password, invite_token) =>
+    request("/api/auth/register", json("POST", { email, password, ...(invite_token ? { invite_token } : {}) })),
+  inviteDetails: (token) => request(`/api/auth/invite?token=${encodeURIComponent(token)}`),
+  verifyEmail: (token) => request("/api/auth/verify-email", json("POST", { token })),
+  resendVerification: (email) => request("/api/auth/resend-verification", json("POST", { email })),
+  forgotPassword: (email) => request("/api/auth/forgot-password", json("POST", { email })),
+  resetPassword: (token, new_password) => request("/api/auth/reset-password", json("POST", { token, new_password })),
+  adminInvite: (email) => request("/api/admin/invites", json("POST", { email })),
   login: (email, password) => request("/api/auth/login", json("POST", { email, password })),
   me: () => request("/api/auth/me"),
 
@@ -82,6 +90,17 @@ export const api = {
   },
   setVisibility: (id, visibility) => request(`/api/documents/${id}`, json("PATCH", { visibility })),
   deleteDocument: (id) => request(`/api/documents/${id}`, { method: "DELETE" }),
+  changePassword: (current_password, new_password) =>
+    request("/api/auth/change-password", json("POST", { current_password, new_password })),
+  logoutAll: () => request("/api/auth/logout-all", { method: "POST" }),
+  adminAudit: () => request("/api/admin/audit?limit=50"),
+  adminStats: () => request("/api/admin/stats"),
+  adminUsers: () => request("/api/admin/users"),
+  adminUpdateUser: (id, changes) => request(`/api/admin/users/${id}`, json("PATCH", changes)),
+  adminResetPassword: (id, password) => request(`/api/admin/users/${id}/reset-password`, json("POST", { password })),
+  adminDeleteUser: (id) => request(`/api/admin/users/${id}`, { method: "DELETE" }),
+  adminDocuments: () => request("/api/admin/documents"),
+  adminDeleteDocument: (id) => request(`/api/admin/documents/${id}`, { method: "DELETE" }),
   listConversations: () => request("/api/conversations"),
   getMessages: (id) => request(`/api/conversations/${id}/messages`),
   deleteConversation: (id) => request(`/api/conversations/${id}`, { method: "DELETE" }),

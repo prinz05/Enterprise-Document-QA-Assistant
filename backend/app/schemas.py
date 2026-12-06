@@ -84,14 +84,93 @@ class Credentials(BaseModel):
     password: str = Field(min_length=8, max_length=200)
 
 
+class Registration(Credentials):
+    invite_token: str | None = None
+
+
+class EmailRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class TokenRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=2000)
+
+
+class ResetConfirm(TokenRequest):
+    new_password: str = Field(min_length=8, max_length=200)
+
+
+class InviteRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class InviteOut(BaseModel):
+    email: str
+    link: str
+    expires_in_hours: int
+
+
+class PublicConfig(BaseModel):
+    app_name: str
+    allow_registration: bool
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=8, max_length=200)
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
     email: str
+    is_admin: bool = False
 
 
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserOut
+
+
+# ---- admin ----------------------------------------------------------------
+class AdminUserOut(BaseModel):
+    id: str
+    email: str
+    is_admin: bool
+    is_active: bool
+    created_at: datetime
+    document_count: int
+    conversation_count: int
+
+
+class AdminUserUpdate(BaseModel):
+    is_active: bool | None = None
+    is_admin: bool | None = None
+
+
+class PasswordReset(BaseModel):
+    password: str = Field(min_length=8, max_length=200)
+
+
+class AdminStats(BaseModel):
+    users: int
+    active_users: int
+    admins: int
+    documents: int
+    documents_ready: int
+    conversations: int
+    messages: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+
+
+class AuditOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    at: datetime
+    actor: str
+    action: str
+    target: str
