@@ -53,6 +53,7 @@ export default function Sidebar({
   onSetVisibility,
   onSignOut,
   onOpenAdmin,
+  onChangePassword,
 }) {
   const fileRef = useRef(null);
   const [uploading, setUploading] = useState(false);
@@ -76,9 +77,14 @@ export default function Sidebar({
         <span className="muted" title={user.email}>
           {user.email}
         </span>
-        <button className="link" onClick={onSignOut}>
-          Sign out
-        </button>
+        <div className="account-actions">
+          <button className="link" onClick={onChangePassword}>
+            Password
+          </button>
+          <button className="link" onClick={onSignOut}>
+            Sign out
+          </button>
+        </div>
       </div>
       {user.is_admin && (
         <button className="admin-link" onClick={onOpenAdmin}>

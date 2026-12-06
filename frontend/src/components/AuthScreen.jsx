@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api.js";
+import PasswordField from "./PasswordField.jsx";
 
 export default function AuthScreen({ onSignedIn }) {
   const [mode, setMode] = useState("login");
@@ -7,7 +8,6 @@ export default function AuthScreen({ onSignedIn }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
   const isLogin = mode === "login";
 
   async function submit(e) {
@@ -33,28 +33,12 @@ export default function AuthScreen({ onSignedIn }) {
           Email
           <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         </label>
-        <label>
-          Password
-          <span className="password-field">
-            <input
-              type={showPassword ? "text" : "password"}
-              autoComplete={isLogin ? "current-password" : "new-password"}
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-            <button
-              type="button"
-              className="link toggle-password"
-              onClick={() => setShowPassword((v) => !v)}
-              aria-pressed={showPassword}
-              aria-label={showPassword ? "Hide password" : "Show password"}
-            >
-              {showPassword ? "Hide" : "Show"}
-            </button>
-          </span>
-        </label>
+        <PasswordField
+          label="Password"
+          value={password}
+          onChange={setPassword}
+          autoComplete={isLogin ? "current-password" : "new-password"}
+        />
         {error && <div className="error inline">{error}</div>}
         <button className="primary" type="submit" disabled={busy}>
           {busy ? "Please wait…" : isLogin ? "Sign in" : "Create account"}
@@ -64,7 +48,6 @@ export default function AuthScreen({ onSignedIn }) {
           className="link center"
           onClick={() => {
             setMode(isLogin ? "register" : "login");
-            setShowPassword(false);
             setError("");
           }}
         >

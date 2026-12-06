@@ -3,6 +3,7 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path, PurePath
 from typing import Literal
 
@@ -26,6 +27,7 @@ from app.schemas import (
     DocumentOut,
     DocumentUpdate,
     MessageOut,
+    PasswordChange,
     TokenOut,
     UserOut,
 )
@@ -120,6 +122,30 @@ async def login(body: Credentials, request: Request, session: AsyncSession = Dep
     if not user.is_active:
         raise HTTPException(403, "This account has been disabled")
     return _token_response(request, user)
+
+
+@router.post("/auth/change-password", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
+async def change_password(
+    body: PasswordChange,
+    request: Request,
+    user: db.User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Change your own password. Other sign-ins end; the response carries a fresh token for this one.
+
+    A wrong current password is a 400, not a 401, so the UI doesn't mistake it for an expired session.
+    """
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(400, "Your current password is incorrect")
+    if body.new_password == body.current_password:
+        raise HTTPException(400, "Choose a password different from your current one")
+    stored = await session.get(db.User, user.id)
+    assert stored is not None
+    stored.password_hash = hash_password(body.new_password)
+    stored.password_changed_at = datetime.now(UTC)
+    await session.commit()
+    logger.info("User %s changed their password", stored.email)
+    return _token_response(request, stored)
 
 
 @router.get("/auth/me", response_model=UserOut)

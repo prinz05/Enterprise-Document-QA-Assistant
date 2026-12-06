@@ -7,6 +7,7 @@ Endpoints under `/api/admin` need an admin account (`403` otherwise). All endpoi
 | `POST` | `/api/auth/register` | `{email, password}` → token and user (can be disabled with `ALLOW_REGISTRATION=false`) |
 | `POST` | `/api/auth/login` | `{email, password}` → token and user |
 | `GET` | `/api/auth/me` | The signed-in user |
+| `POST` | `/api/auth/change-password` | `{current_password, new_password}` → a fresh token. Ends all other sign-ins; a wrong current password is `400` |
 | `POST` | `/api/documents` | Upload files (`multipart/form-data`: `files`, optional `visibility=private\|shared`); returns `202` and indexes in the background |
 | `GET` | `/api/documents` | Your documents (any status) plus documents others have shared |
 | `PATCH` | `/api/documents/{id}` | `{visibility}`: share or unshare your document |

@@ -82,6 +82,8 @@ export const api = {
   },
   setVisibility: (id, visibility) => request(`/api/documents/${id}`, json("PATCH", { visibility })),
   deleteDocument: (id) => request(`/api/documents/${id}`, { method: "DELETE" }),
+  changePassword: (current_password, new_password) =>
+    request("/api/auth/change-password", json("POST", { current_password, new_password })),
   adminStats: () => request("/api/admin/stats"),
   adminUsers: () => request("/api/admin/users"),
   adminUpdateUser: (id, changes) => request(`/api/admin/users/${id}`, json("PATCH", changes)),

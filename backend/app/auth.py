@@ -63,11 +63,22 @@ def create_token(user_id: str, secret: str, expire_minutes: int) -> str:
     return jwt.encode(payload, secret, algorithm=_ALGORITHM)
 
 
-def decode_token(token: str, secret: str) -> str | None:
+def decode_token(token: str, secret: str) -> tuple[str, int] | None:
+    """The (user id, issued-at seconds) of a valid token, or None."""
     try:
-        return jwt.decode(token, secret, algorithms=[_ALGORITHM])["sub"]
-    except jwt.PyJWTError:
+        payload = jwt.decode(token, secret, algorithms=[_ALGORITHM])
+        return payload["sub"], int(payload.get("iat", 0))
+    except (jwt.PyJWTError, KeyError, ValueError):
         return None
+
+
+def issued_before_password_change(issued_at: int, changed_at: datetime | None) -> bool:
+    """True if a token predates the user's last password change (tokens only have whole seconds)."""
+    if changed_at is None:
+        return False
+    if changed_at.tzinfo is None:  # SQLite returns naive datetimes; they were stored as UTC
+        changed_at = changed_at.replace(tzinfo=UTC)
+    return issued_at < int(changed_at.timestamp())
 
 
 async def current_user(
@@ -79,13 +90,16 @@ async def current_user(
     )
     if credentials is None:
         raise unauthorized
-    user_id = decode_token(credentials.credentials, request.app.state.jwt_secret)
-    if user_id is None:
+    decoded = decode_token(credentials.credentials, request.app.state.jwt_secret)
+    if decoded is None:
         raise unauthorized
+    user_id, issued_at = decoded
     async with request.app.state.sessionmaker() as session:
         user = await session.get(db.User, user_id)
     if user is None:
         raise unauthorized
+    if issued_before_password_change(issued_at, user.password_changed_at):
+        raise unauthorized  # the password changed since this sign-in
     if not user.is_active:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "This account has been disabled", headers={"WWW-Authenticate": "Bearer"}
