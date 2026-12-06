@@ -21,6 +21,7 @@ All settings are environment variables; see [`.env.example`](../.env.example). K
 | `CORS_ORIGINS` | `["http://localhost:5173","http://localhost:3000"]` | Browser origins allowed to call the API (JSON list) |
 | `APP_NAME` | `Enterprise Document Q&A Assistant` | Title shown in the API docs |
 | `MAX_UPLOAD_MB` | `25` | Largest accepted upload |
+| `POSTGRES_HOST_PORT` / `QDRANT_HOST_PORT` | `5432` / `6333` | Host ports `docker compose` publishes the databases on (localhost only). Change one if Docker reports "ports are not available". If you run the backend outside Docker, point `DATABASE_URL` / `QDRANT_URL` at the new port |
 | `UPLOAD_DIR` | system temp folder | Where uploads wait on disk until indexed; files are deleted after processing |
 | `OCR_ENABLED` | `false` | OCR for scanned PDF pages. Needs the Tesseract program and `requirements-ocr.txt`; in Docker build with `--build-arg INSTALL_OCR=true` |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | unset | Creates this account as an admin at startup (or promotes it if it already exists). The password is used only when creating the account and never overwrites an existing one |

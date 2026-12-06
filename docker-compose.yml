@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: rag
       POSTGRES_DB: rag
     ports:
-      - "127.0.0.1:5432:5432"  # host-only: not reachable from other machines
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"  # host-only: not reachable from other machines
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -17,7 +17,7 @@ services:
   qdrant:
     image: qdrant/qdrant:v1.12.4
     ports:
-      - "127.0.0.1:6333:6333"  # host-only: not reachable from other machines
+      - "127.0.0.1:${QDRANT_HOST_PORT:-6333}:6333"  # host-only: not reachable from other machines
     volumes:
       - qdrant:/qdrant/storage
     healthcheck:
