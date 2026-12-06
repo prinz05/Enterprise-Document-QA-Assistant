@@ -21,13 +21,39 @@ class Page:
     page: int | None
 
 
-def extract_pages(filename: str, data: bytes) -> list[Page]:
+def _ocr_pdf_page(data: bytes, index: int) -> str:
+    """Read one scanned PDF page with Tesseract. Needs the optional OCR packages (see requirements-ocr.txt)."""
+    try:
+        import pypdfium2
+        import pytesseract
+    except ImportError as exc:
+        raise ValueError(
+            "This PDF looks scanned and OCR_ENABLED is on, but the OCR packages are not installed."
+        ) from exc
+    pdf = pypdfium2.PdfDocument(data)
+    try:
+        image = pdf[index].render(scale=2).to_pil()
+        return pytesseract.image_to_string(image)
+    except pytesseract.TesseractNotFoundError as exc:
+        raise ValueError("OCR is enabled but the Tesseract program is not installed on the server.") from exc
+    finally:
+        pdf.close()
+
+
+def extract_pages(filename: str, data: bytes, *, ocr: bool = False) -> list[Page]:
+    """Parse a file into pages of text. With ``ocr``, PDF pages without a text layer are read by OCR."""
     ext = PurePath(filename).suffix.lower()
     if ext == ".pdf":
         from pypdf import PdfReader
 
         reader = PdfReader(io.BytesIO(data))
-        return [Page(p.extract_text() or "", i + 1) for i, p in enumerate(reader.pages)]
+        pages = []
+        for i, p in enumerate(reader.pages):
+            text = p.extract_text() or ""
+            if ocr and not text.strip():
+                text = _ocr_pdf_page(data, i)
+            pages.append(Page(text, i + 1))
+        return pages
     if ext == ".docx":
         import docx
 
@@ -50,7 +76,7 @@ def _docx_text(document) -> str:
             lines.append(Paragraph(child, document).text)
         elif child.tag.endswith("}tbl"):
             for row in Table(child, document).rows:
-                cells = []
+                cells: list[str] = []
                 for cell in row.cells:
                     text = cell.text.strip()
                     if text and (not cells or cells[-1] != text):  # merged cells repeat their text
@@ -85,30 +111,46 @@ def chunk_pages(
         chunk_overlap=chunk_overlap,
         separators=["\n## ", "\n### ", "\n\n", "\n", ". ", " ", ""],
     )
+    # Split the whole document at once so a passage that runs over a page break stays in one chunk.
+    # Each chunk is attributed to the page where it starts.
+    texts = [(page.text, page.page) for page in pages if page.text.strip()]
+    full = "\n\n".join(text for text, _ in texts)
+    page_starts: list[tuple[int, int | None]] = []
+    offset = 0
+    for text, page_number in texts:
+        page_starts.append((offset, page_number))
+        offset += len(text) + 2
+
+    def page_at(position: int) -> int | None:
+        found = None
+        for page_start, page_number in page_starts:
+            if page_start > position:
+                break
+            found = page_number
+        return found
+
     chunks: list[Document] = []
-    for page in pages:
-        if not page.text.strip():
-            continue
-        cursor = 0
-        for piece in splitter.split_text(page.text):
-            start = page.text.find(piece, cursor)
-            if start >= 0:
-                cursor = start + 1
-            section = _heading_before(page.text, max(start, 0) + 1)
-            # Prefix the section title so "limits" in the "Expenses" section isn't just "limits".
-            if section and section not in piece:
-                piece = f"{section}\n{piece}"
-            chunks.append(
-                Document(
-                    page_content=piece,
-                    metadata={
-                        "document_id": document_id,
-                        "source": source,
-                        "page": page.page,
-                        "section": section,
-                        "chunk_index": len(chunks),
-                        **(extra_metadata or {}),
-                    },
-                )
+    cursor = 0
+    for piece in splitter.split_text(full):
+        start = full.find(piece, cursor)
+        if start >= 0:
+            cursor = start + 1
+        position = max(start, 0)
+        section = _heading_before(full, position + 1)
+        # Prefix the section title so "limits" in the "Expenses" section isn't just "limits".
+        if section and section not in piece:
+            piece = f"{section}\n{piece}"
+        chunks.append(
+            Document(
+                page_content=piece,
+                metadata={
+                    "document_id": document_id,
+                    "source": source,
+                    "page": page_at(position),
+                    "section": section,
+                    "chunk_index": len(chunks),
+                    **(extra_metadata or {}),
+                },
             )
+        )
     return chunks

@@ -113,6 +113,8 @@ cd frontend
 npm test
 ```
 
+Type checking and linting run in CI (`mypy`, `ruff`).
+
 A nightly workflow (`.github/workflows/eval.yml`) runs the eval set against real Bedrock; it needs
 `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
 

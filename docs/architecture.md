@@ -119,8 +119,12 @@ assistant message in PostgreSQL and shown in the UI.
 - **Rate limiting** on `/api/auth/*` is in-process (per client IP). Behind several replicas, add a limit at the proxy as well.
 - **Migrations** take a Postgres advisory lock, so replicas starting together run them once. You can also set `RUN_MIGRATIONS=false` and run `alembic upgrade head` as a deploy step.
 - **Deleting a document** removes its vectors first. If that fails the document stays listed and the delete can be retried, so chunks are never left searchable without an owner.
-- **Uploads** are read in chunks and rejected as soon as they pass `MAX_UPLOAD_MB`. Accepted files are held in memory until indexed; a restart marks unfinished ones as failed.
+- **Uploads** are copied to disk in chunks (`UPLOAD_DIR`) and rejected as soon as they pass `MAX_UPLOAD_MB`, so queued files do not use memory. The spooled file is deleted when indexing finishes, fails or the document is deleted; a restart marks unfinished documents as failed and removes leftover files older than a day.
 - **Tokens** are stored in the browser's `localStorage`, so an XSS bug could expose them. The nginx config sets a strict Content-Security-Policy; for higher-risk deployments, move to `HttpOnly` cookies.
 - **Prompt injection:** retrieved passages are marked as untrusted evidence in the answer prompt. This reduces, but cannot eliminate, the risk; keep uploads limited to trusted users.
 - **Docker:** the backend runs as a non-root user with a health check on `/api/health/ready`; Postgres and Qdrant are published to `127.0.0.1` only; dependency versions are pinned in `backend/constraints.txt` and Qdrant's image is pinned.
-- Not yet covered: OCR for scanned PDFs, chunks that span page boundaries, and a cache for full answers.
+- **Scanned PDFs** are read with Tesseract OCR when `OCR_ENABLED=true` (optional install, see Configuration); only pages with no text layer are OCRed.
+- **Page breaks:** a document is split as a whole, so a passage running over a page break stays in one chunk and cites the page where it starts.
+- **Tracing:** with Langfuse on, chat responses include a `trace_id` to find the run in Langfuse.
+- **Types:** `mypy` runs in CI alongside `ruff` and the tests.
+- Not covered: a cache for full answers (answers depend on each user's documents, so caching them is easy to get wrong).

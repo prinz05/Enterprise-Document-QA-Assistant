@@ -14,6 +14,8 @@ All settings are environment variables; see [`.env.example`](../.env.example). K
 | `QDRANT_COLLECTION` | `enterprise_docs` | Qdrant collection for document chunks |
 | `DATABASE_URL` | `postgresql+asyncpg://rag:rag@localhost:5432/rag` | PostgreSQL connection (async driver) |
 | `JWT_SECRET` | random per start | Signs login tokens; set a long random value in production |
+| `UPLOAD_DIR` | system temp folder | Where uploads wait on disk until indexed; files are deleted after processing |
+| `OCR_ENABLED` | `false` | OCR for scanned PDF pages. Needs the Tesseract program and `requirements-ocr.txt`; in Docker build with `--build-arg INSTALL_OCR=true` |
 | `ALLOW_REGISTRATION` | `true` | Allow new accounts to sign up |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `20` | Login/register attempts per client IP per minute (`0` disables). In-process: with several replicas, also limit at your proxy |
 | `RETRIEVAL_MODE` | `hybrid` | `hybrid` (vector + keyword) or `dense` |

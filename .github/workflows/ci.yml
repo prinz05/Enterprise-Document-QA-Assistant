@@ -30,6 +30,7 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
+      - run: mypy
       - run: pytest -q --cov=app --cov-report=term-missing
         env:
           TEST_POSTGRES_URL: postgresql+asyncpg://rag:rag@localhost:5432/rag_test
