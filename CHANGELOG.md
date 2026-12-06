@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Easy-to-guess passwords are refused when a password is set (common passwords, keyboard runs, your own email); checked offline, sign-in is never blocked.
+- Admins can email invitations from the admin panel; the link is always shown too, so a mail failure never loses an invitation.
+- Browser end-to-end tests (Playwright) with an `e2e` CI job; refreshed screenshots, including the admin panel.
+- Dependabot groups minor and patch updates and ignores risky major versions.
+- Documentation: corrected the note that sign-in tokens live in `localStorage` (they are in an HttpOnly cookie).
+
 ## 0.1.0
 
 First tagged release.

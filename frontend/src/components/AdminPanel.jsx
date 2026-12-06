@@ -12,7 +12,8 @@ export default function AdminPanel({ currentUser, onClose }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
-  const [invite, setInvite] = useState(null); // { email, link, expires_in_hours }
+  const [invite, setInvite] = useState(null); // { email, link, expires_in_hours, emailed }
+  const [sendInviteEmail, setSendInviteEmail] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -118,7 +119,7 @@ export default function AdminPanel({ currentUser, onClose }) {
             setError("");
             setInvite(null);
             try {
-              setInvite(await api.adminInvite(inviteEmail));
+              setInvite(await api.adminInvite(inviteEmail, sendInviteEmail));
               setInviteEmail("");
             } catch (err) {
               setError(err.message);
@@ -133,14 +134,28 @@ export default function AdminPanel({ currentUser, onClose }) {
             onChange={(e) => setInviteEmail(e.target.value)}
             required
           />
+          <label className="check">
+            <input type="checkbox" checked={sendInviteEmail} onChange={(e) => setSendInviteEmail(e.target.checked)} />
+            Email it to them
+          </label>
           <button type="submit" className="primary">
-            Create invite link
+            {sendInviteEmail ? "Invite" : "Create invite link"}
           </button>
         </form>
         {invite && (
           <div className="notice" role="status">
-            Send this link to <strong>{invite.email}</strong> (works once they sign up, valid {invite.expires_in_hours}{" "}
-            hours):
+            {invite.emailed ? (
+              <>
+                We emailed an invitation to <strong>{invite.email}</strong>. You can also send them this link yourself
+                (works once, valid {invite.expires_in_hours} hours):
+              </>
+            ) : (
+              <>
+                {sendInviteEmail && <strong>The email was not sent. </strong>}
+                Send this link to <strong>{invite.email}</strong> (works once they sign up, valid{" "}
+                {invite.expires_in_hours} hours):
+              </>
+            )}
             <input className="invite-link" readOnly value={invite.link} onFocus={(e) => e.target.select()} />
             <button type="button" className="tiny" onClick={() => navigator.clipboard?.writeText(invite.link)}>
               Copy link

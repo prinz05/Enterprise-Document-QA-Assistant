@@ -190,3 +190,66 @@ def test_public_config_tells_the_login_screen_whether_sign_up_is_open(tmp_path):
 
 def test_limits_show_up_in_upload_helper_still_works(client, alice):
     assert len(upload(client, alice)) == 5  # default limits don't get in the way of normal use
+
+
+# ---- emailed invitations ---------------------------------------------------
+class RecordingMailer:
+    def __init__(self, fail=False):
+        self.sent: list[tuple[str, str, str]] = []
+        self.fail = fail
+
+    async def send(self, to, subject, body):
+        if self.fail:
+            raise OSError("mail server down")
+        self.sent.append((to, subject, body))
+
+
+def admin_with_mailer(c, mailer):
+    c.app.state.mailer = mailer
+    login = c.post("/api/auth/login", json={"email": ADMIN[0], "password": ADMIN[1]})
+    return {"Authorization": "Bearer " + login.json()["access_token"]}
+
+
+def test_an_invitation_can_be_emailed_and_the_link_still_works(tmp_path):
+    with app_client(tmp_path, allow_registration=False, admin_email=ADMIN[0], admin_password=ADMIN[1]) as c:
+        mailer = RecordingMailer()
+        admin = admin_with_mailer(c, mailer)
+        r = c.post("/api/admin/invites", json={"email": "New@Example.com", "send_email": True}, headers=admin)
+        assert r.status_code == 201 and r.json()["emailed"] is True
+        (to, subject, body), = mailer.sent
+        assert to == "new@example.com" and "invited" in subject.lower()
+        assert r.json()["link"] in body and ADMIN[0] in body
+        assert sign_up(c, "new@example.com", r.json()["link"].split("invite=")[1]).status_code == 201
+
+
+def test_an_invitation_is_not_emailed_unless_asked(tmp_path):
+    with app_client(tmp_path, admin_email=ADMIN[0], admin_password=ADMIN[1]) as c:
+        mailer = RecordingMailer()
+        admin = admin_with_mailer(c, mailer)
+        r = c.post("/api/admin/invites", json={"email": "new@example.com"}, headers=admin)
+        assert r.status_code == 201 and r.json()["emailed"] is False and mailer.sent == []
+
+
+def test_a_mail_failure_does_not_lose_the_invitation(tmp_path):
+    with app_client(tmp_path, admin_email=ADMIN[0], admin_password=ADMIN[1]) as c:
+        admin = admin_with_mailer(c, RecordingMailer(fail=True))
+        r = c.post("/api/admin/invites", json={"email": "new@example.com", "send_email": True}, headers=admin)
+        assert r.status_code == 201 and r.json()["emailed"] is False
+        assert sign_up(c, "new@example.com", r.json()["link"].split("invite=")[1]).status_code == 201
+
+
+def test_no_invitation_email_when_mail_is_switched_off(tmp_path):
+    with app_client(tmp_path, mail_provider="none", admin_email=ADMIN[0], admin_password=ADMIN[1]) as c:
+        mailer = RecordingMailer()
+        admin = admin_with_mailer(c, mailer)
+        r = c.post("/api/admin/invites", json={"email": "new@example.com", "send_email": True}, headers=admin)
+        assert r.status_code == 201 and r.json()["emailed"] is False and mailer.sent == []
+
+
+def test_invitation_emails_to_one_address_are_limited(tmp_path):
+    with app_client(tmp_path, admin_email=ADMIN[0], admin_password=ADMIN[1]) as c:
+        mailer = RecordingMailer()
+        admin = admin_with_mailer(c, mailer)
+        body = {"email": "new@example.com", "send_email": True}
+        results = [c.post("/api/admin/invites", json=body, headers=admin).json()["emailed"] for _ in range(12)]
+        assert results == [True] * 10 + [False] * 2  # the shared 10-an-hour cap per address
