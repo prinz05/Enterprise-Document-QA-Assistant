@@ -31,8 +31,11 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://rag:rag@postgres:5432/rag
       QDRANT_URL: http://qdrant:6333
+      # Trust X-Forwarded-For from the frontend (nginx) container so rate limits are per real client.
+      # Safe because port 8000 is published on localhost only, so nothing else can reach the backend directly.
+      FORWARDED_ALLOW_IPS: "*"
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
