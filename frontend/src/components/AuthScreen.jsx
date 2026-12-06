@@ -7,6 +7,7 @@ export default function AuthScreen({ onSignedIn }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const isLogin = mode === "login";
 
   async function submit(e) {
@@ -34,14 +35,25 @@ export default function AuthScreen({ onSignedIn }) {
         </label>
         <label>
           Password
-          <input
-            type="password"
-            autoComplete={isLogin ? "current-password" : "new-password"}
-            minLength={8}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
+          <span className="password-field">
+            <input
+              type={showPassword ? "text" : "password"}
+              autoComplete={isLogin ? "current-password" : "new-password"}
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+            <button
+              type="button"
+              className="link toggle-password"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-pressed={showPassword}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+            >
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </span>
         </label>
         {error && <div className="error inline">{error}</div>}
         <button className="primary" type="submit" disabled={busy}>
@@ -52,6 +64,7 @@ export default function AuthScreen({ onSignedIn }) {
           className="link center"
           onClick={() => {
             setMode(isLogin ? "register" : "login");
+            setShowPassword(false);
             setError("");
           }}
         >
