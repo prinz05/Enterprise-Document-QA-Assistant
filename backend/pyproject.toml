@@ -1,3 +1,11 @@
+[project]
+name = "enterprise-doc-qa-backend"
+version = "0.1.0"
+description = "Retrieval-augmented question answering over company documents, with cited sources"
+license = "MIT"
+requires-python = ">=3.12"
+authors = [{ name = "Prince Choudhary" }]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
