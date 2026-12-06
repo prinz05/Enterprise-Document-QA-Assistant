@@ -51,7 +51,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.upload_rate_limit_per_hour, 3600, "Too many uploads. Please try again later."
         )
         # Emails per address per hour (verification and reset links): stops the app being used to spam an inbox.
-        app.state.email_limiter = RateLimiter(3, 3600)
+        # Counted per (client, address) and, more loosely, per address, so one person can't use up an address's
+        # quota and stop its real owner from getting a link.
+        app.state.email_pair_limiter = RateLimiter(3, 3600)
+        app.state.email_limiter = RateLimiter(10, 3600)
+        app.state.chat_active = {}  # user id -> start times of their running questions
         app.state.mailer = get_mailer(settings)
         app.state.jwt_secret = resolve_jwt_secret(settings.jwt_secret)
         # Index at most two uploads at a time so a bulk upload can't starve chat requests.

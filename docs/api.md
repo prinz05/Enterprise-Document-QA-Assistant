@@ -62,6 +62,7 @@ Admins see account and document **metadata** only: never other users' conversati
 | `GET` | `/api/admin/stats` | User, document, conversation and message counts; total tokens and cost |
 | `GET` | `/api/admin/users` | All users with document and conversation counts (`limit` ≤ 500, `offset`) |
 | `PATCH` | `/api/admin/users/{id}` | `{is_active?, is_admin?}`: disable/enable an account, grant/revoke admin |
+| `GET` | `/api/admin/audit` | What admins did (invites, disables, role changes, password resets, deletions), newest first |
 | `POST` | `/api/admin/invites` | `{email}` → `{link, expires_in_hours}`: a sign-up link for that address, valid even when registration is closed |
 | `POST` | `/api/admin/users/{id}/reset-password` | `{password}`: set a new password (min 8 characters) |
 | `DELETE` | `/api/admin/users/{id}` | Delete the account with its documents, vectors and conversations |

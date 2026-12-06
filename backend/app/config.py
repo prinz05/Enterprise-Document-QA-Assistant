@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     max_files_per_upload: int = 20
     # Most tokens (input + output) one user may use per UTC day. 0 = unlimited.
     daily_token_budget_per_user: int = 0
+    # Questions one user may have running at once, so parallel requests can't slip past the daily budget.
+    max_concurrent_chats_per_user: int = 2
+    # Chunks (what embedding costs scale with) one user may index per UTC day. 0 = unlimited.
+    daily_indexed_chunks_per_user: int = 0
     # Only these email domains may register themselves (empty = any). Invited emails are exempt.
     allowed_email_domains: list[str] = []
     # Invitation links created by admins stay valid this long.

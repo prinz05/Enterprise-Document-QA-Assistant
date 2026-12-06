@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
 import { money } from "../format.js";
+import ResetPasswordDialog from "./ResetPasswordDialog.jsx";
 
 export default function AdminPanel({ currentUser, onClose }) {
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [documents, setDocuments] = useState([]);
+  const [audit, setAudit] = useState([]);
+  const [resetting, setResetting] = useState(null); // the user whose password is being reset
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
@@ -13,10 +16,16 @@ export default function AdminPanel({ currentUser, onClose }) {
 
   const load = useCallback(async () => {
     try {
-      const [s, u, d] = await Promise.all([api.adminStats(), api.adminUsers(), api.adminDocuments()]);
+      const [s, u, d, a] = await Promise.all([
+        api.adminStats(),
+        api.adminUsers(),
+        api.adminDocuments(),
+        api.adminAudit(),
+      ]);
       setStats(s);
       setUsers(u);
       setDocuments(d);
+      setAudit(a);
     } catch (e) {
       setError(e.message);
     }
@@ -39,9 +48,7 @@ export default function AdminPanel({ currentUser, onClose }) {
   }
 
   function resetPassword(user) {
-    const password = window.prompt(`New password for ${user.email} (at least 8 characters):`);
-    if (!password) return;
-    run(() => api.adminResetPassword(user.id, password), `Password changed for ${user.email}.`);
+    setResetting(user);
   }
 
   function deleteUser(user) {
@@ -240,7 +247,49 @@ export default function AdminPanel({ currentUser, onClose }) {
             </tbody>
           </table>
         </div>
+
+        <h2>Recent admin activity</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Admin</th>
+                <th>Action</th>
+                <th>Target</th>
+              </tr>
+            </thead>
+            <tbody>
+              {audit.map((e, i) => (
+                <tr key={i}>
+                  <td>{new Date(e.at).toLocaleString()}</td>
+                  <td>{e.actor}</td>
+                  <td>{e.action}</td>
+                  <td>{e.target}</td>
+                </tr>
+              ))}
+              {audit.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="muted">
+                    Nothing yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
+      {resetting && (
+        <ResetPasswordDialog
+          email={resetting.email}
+          onClose={() => setResetting(null)}
+          onSubmit={async (password) => {
+            await api.adminResetPassword(resetting.id, password);
+            setNotice(`Password changed for ${resetting.email}.`);
+            load();
+          }}
+        />
+      )}
     </main>
   );
 }

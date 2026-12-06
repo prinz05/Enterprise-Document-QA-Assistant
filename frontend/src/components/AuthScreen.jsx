@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { readLinkToken } from "../invite.js";
 import PasswordField from "./PasswordField.jsx";
@@ -29,8 +29,11 @@ export default function AuthScreen({ onSignedIn }) {
       .catch((err) => setError(err.message));
   }, [inviteToken]);
 
+  const verifying = useRef(false);
+
   useEffect(() => {
-    if (!verifyToken) return;
+    if (!verifyToken || verifying.current) return; // links work once, and onSignedIn changes every render
+    verifying.current = true;
     // Clicking the emailed link confirms the address and signs the user in.
     window.history.replaceState({}, "", window.location.pathname);
     api

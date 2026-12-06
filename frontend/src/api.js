@@ -93,6 +93,7 @@ export const api = {
   changePassword: (current_password, new_password) =>
     request("/api/auth/change-password", json("POST", { current_password, new_password })),
   logoutAll: () => request("/api/auth/logout-all", { method: "POST" }),
+  adminAudit: () => request("/api/admin/audit?limit=50"),
   adminStats: () => request("/api/admin/stats"),
   adminUsers: () => request("/api/admin/users"),
   adminUpdateUser: (id, changes) => request(`/api/admin/users/${id}`, json("PATCH", changes)),

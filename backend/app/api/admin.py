@@ -14,13 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db, linktokens
 from app.api.routes import get_index, get_session, get_settings
-from app.auth import hash_password, require_admin
+from app.auth import ahash_password, require_admin
 from app.config import Settings
 from app.rag.vectorstore import VectorIndex
 from app.schemas import (
     AdminStats,
     AdminUserOut,
     AdminUserUpdate,
+    AuditOut,
     DocumentOut,
     InviteOut,
     InviteRequest,
@@ -29,6 +30,11 @@ from app.schemas import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+def _audit(session: AsyncSession, admin: db.User, action: str, target: str) -> None:
+    """Record what an admin did. It is saved with the same commit as the change itself."""
+    session.add(db.AuditEntry(actor=admin.email, action=action, target=target))
 
 
 async def _get_user(session: AsyncSession, user_id: str) -> db.User:
@@ -56,6 +62,8 @@ async def invite_user(
     if await session.scalar(select(db.User.id).where(db.User.email == email)):
         raise HTTPException(409, "That email already has an account")
     token = await linktokens.issue(session, "invite", email, timedelta(hours=settings.invite_expire_hours))
+    _audit(session, admin, "invited", email)
+    await session.commit()
     logger.info("ADMIN %s invited %s", admin.email, email)
     return InviteOut(
         email=email,
@@ -136,10 +144,12 @@ async def update_user(
     if body.is_active is not None and body.is_active != target.is_active:
         _not_self(admin, target, "disable" if not body.is_active else "enable")
         target.is_active = body.is_active
+        _audit(session, admin, "enabled user" if body.is_active else "disabled user", target.email)
         logger.info("ADMIN %s %s user %s", admin.email, "enabled" if body.is_active else "disabled", target.email)
     if body.is_admin is not None and body.is_admin != target.is_admin:
         _not_self(admin, target, "change the admin role of")
         target.is_admin = body.is_admin
+        _audit(session, admin, "granted admin to" if body.is_admin else "revoked admin from", target.email)
         verb = "granted" if body.is_admin else "revoked"
         logger.info("ADMIN %s %s admin role of %s", admin.email, verb, target.email)
     await session.commit()
@@ -173,8 +183,9 @@ async def reset_password(
 ):
     """Set a new password for a user. Their current sign-ins stop working, so they must sign in again."""
     target = await _get_user(session, user_id)
-    target.password_hash = hash_password(body.password)
+    target.password_hash = await ahash_password(body.password)
     target.session_version += 1  # ends the user's current sign-ins
+    _audit(session, admin, "reset password of", target.email)
     await session.commit()
     logger.info("ADMIN %s reset the password of %s", admin.email, target.email)
 
@@ -197,6 +208,8 @@ async def delete_user(
     await session.execute(delete(db.Conversation).where(db.Conversation.user_id == target.id))
     await session.execute(delete(db.Document).where(db.Document.owner_id == target.id))
     await session.execute(delete(db.User).where(db.User.id == target.id))
+    await session.execute(delete(db.LinkToken).where(db.LinkToken.subject.in_([target.id, target.email])))
+    _audit(session, admin, f"deleted user and {len(document_ids)} document(s):", target.email)
     await session.commit()
     logger.info("ADMIN %s deleted user %s and %d document(s)", admin.email, target.email, len(document_ids))
 
@@ -237,5 +250,18 @@ async def delete_document(
     await asyncio.to_thread(index.delete_document, document_id)
     filename = doc.filename
     await session.delete(doc)
+    _audit(session, admin, "deleted document", f"{filename} ({document_id})")
     await session.commit()
     logger.info("ADMIN %s deleted document %s (%s)", admin.email, document_id, filename)
+
+
+@router.get("/audit", response_model=list[AuditOut])
+async def audit_log(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    admin: db.User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+):
+    """What admins have done, newest first."""
+    rows = await session.scalars(select(db.AuditEntry).order_by(db.AuditEntry.at.desc()).limit(limit).offset(offset))
+    return rows.all()

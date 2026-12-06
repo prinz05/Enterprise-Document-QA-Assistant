@@ -1,10 +1,12 @@
 """Password hashing (scrypt) and JWT bearer-token authentication."""
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import logging
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -44,6 +46,18 @@ def verify_password(password: str, stored: str) -> bool:
 # Verified against when the email is unknown, so a login takes the same time either way
 # and the response doesn't reveal which emails have accounts.
 DUMMY_HASH = hash_password("not-a-real-password")
+
+# scrypt takes tens of milliseconds of CPU. Run it in a small pool so it never freezes the event loop
+# (every other request would wait), and so a flood of logins can't use every core.
+_hash_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="scrypt")
+
+
+async def ahash_password(password: str) -> str:
+    return await asyncio.get_running_loop().run_in_executor(_hash_pool, hash_password, password)
+
+
+async def averify_password(password: str, stored: str) -> bool:
+    return await asyncio.get_running_loop().run_in_executor(_hash_pool, verify_password, password, stored)
 
 
 def resolve_jwt_secret(configured: str | None) -> str:

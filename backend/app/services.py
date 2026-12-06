@@ -34,6 +34,17 @@ class ConversationNotFound(Exception):
     pass
 
 
+async def chunks_indexed_today(session: AsyncSession, user_id: str) -> int:
+    """Passages this user's uploads have been split into since midnight UTC (what embedding costs scale with)."""
+    midnight = _now().replace(hour=0, minute=0, second=0, microsecond=0)
+    total = await session.scalar(
+        select(func.coalesce(func.sum(db.Document.num_chunks), 0)).where(
+            db.Document.owner_id == user_id, db.Document.created_at >= midnight
+        )
+    )
+    return int(total or 0)
+
+
 async def tokens_used_today(session: AsyncSession, user_id: str) -> int:
     """Input + output tokens this user's answers have used since midnight UTC."""
     midnight = _now().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -144,7 +155,7 @@ async def ensure_admin(sessionmaker: async_sessionmaker, settings: Settings) -> 
     """
     if not settings.admin_email:
         return
-    from app.auth import hash_password, verify_password  # local import: auth imports db
+    from app.auth import ahash_password, averify_password  # local import: auth imports db
 
     email = settings.admin_email.strip().lower()
     async with sessionmaker() as session:
@@ -153,11 +164,12 @@ async def ensure_admin(sessionmaker: async_sessionmaker, settings: Settings) -> 
             if not settings.admin_password or len(settings.admin_password) < 8:
                 logger.warning("ADMIN_EMAIL is set but ADMIN_PASSWORD is missing or too short: no admin created.")
                 return
-            session.add(db.User(email=email, password_hash=hash_password(settings.admin_password), is_admin=True))
+            admin_hash = await ahash_password(settings.admin_password)
+            session.add(db.User(email=email, password_hash=admin_hash, is_admin=True))
             logger.info("Created admin account %s", email)
         else:
             password = settings.admin_password
-            proven = bool(password) and verify_password(password or "", user.password_hash)
+            proven = bool(password) and await averify_password(password or "", user.password_hash)
             if not proven:
                 if user.is_admin:
                     logger.info("Account %s is already an admin", email)

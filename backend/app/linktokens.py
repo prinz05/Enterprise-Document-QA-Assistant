@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
 
+MAX_ACTIVE = 5
+
 
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
@@ -26,10 +28,21 @@ def password_fingerprint(password_hash: str) -> str:
 async def issue(
     session: AsyncSession, purpose: str, subject: str, lifetime: timedelta, extra: str | None = None
 ) -> str:
-    """Create a link token. An older one for the same purpose and subject is replaced."""
-    await session.execute(
-        delete(db.LinkToken).where(db.LinkToken.purpose == purpose, db.LinkToken.subject == subject)
-    )
+    """Create a link token.
+
+    A new invitation replaces the old one. Verify and reset links do not: otherwise anyone could invalidate
+    the link you just received by asking for another one in your name. At most 5 stay valid per person.
+    """
+    now = datetime.now(UTC)
+    await session.execute(delete(db.LinkToken).where(db.LinkToken.expires_at < now))  # tidy up expired links
+    same = (db.LinkToken.purpose == purpose, db.LinkToken.subject == subject)
+    if purpose == "invite":
+        await session.execute(delete(db.LinkToken).where(*same))
+    else:
+        keep = (
+            await session.scalars(select(db.LinkToken.token_hash).where(*same).order_by(db.LinkToken.expires_at.desc()))
+        ).all()[: MAX_ACTIVE - 1]
+        await session.execute(delete(db.LinkToken).where(*same, db.LinkToken.token_hash.not_in(keep)))
     token = secrets.token_urlsafe(24)
     session.add(
         db.LinkToken(
@@ -60,5 +73,8 @@ async def lookup(session: AsyncSession, token: str, purpose: str) -> db.LinkToke
 
 
 async def use_up(session: AsyncSession, record: db.LinkToken) -> None:
-    await session.delete(record)
+    """Using a link ends every outstanding link of the same kind for that person."""
+    await session.execute(
+        delete(db.LinkToken).where(db.LinkToken.purpose == record.purpose, db.LinkToken.subject == record.subject)
+    )
     await session.commit()

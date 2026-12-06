@@ -165,3 +165,12 @@ class AdminStats(BaseModel):
     input_tokens: int
     output_tokens: int
     cost_usd: float
+
+
+class AuditOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    at: datetime
+    actor: str
+    action: str
+    target: str

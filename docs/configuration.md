@@ -29,6 +29,7 @@ All settings are environment variables; see [`.env.example`](../.env.example). K
 | `CHAT_RATE_LIMIT_PER_MINUTE` | `20` | Questions per signed-in user per minute (`0` = unlimited). Streaming and non-streaming chat share it |
 | `UPLOAD_RATE_LIMIT_PER_HOUR` / `MAX_FILES_PER_UPLOAD` | `30` / `20` | Upload requests per user per hour, and files per request |
 | `DAILY_TOKEN_BUDGET_PER_USER` | `0` | Most tokens (input + output) a user may use per UTC day; further questions get `429` until midnight UTC. `0` = unlimited, so set it in production to cap your Bedrock bill |
+| `MAX_CONCURRENT_CHATS_PER_USER` / `DAILY_INDEXED_CHUNKS_PER_USER` | `2` / `0` | Questions one user may have running at once (so parallel requests cannot slip past the daily token budget), and chunks one user may index per UTC day (embedding cost scales with chunks; `0` = unlimited) |
 | `ALLOWED_EMAIL_DOMAINS` | empty | JSON list such as `["company.com"]`: only these domains may sign themselves up. Invited emails are exempt |
 | `APP_BASE_URL` / `INVITE_EXPIRE_HOURS` | `http://localhost:3000` / `168` | Address used in invitation links, and how long they last |
 | `MAIL_PROVIDER` | `console` | `console` (log emails, development only), `smtp` or `none`. `smtp` needs `SMTP_HOST` and uses `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_STARTTLS` (true) |
