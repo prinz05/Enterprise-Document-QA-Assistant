@@ -1,6 +1,6 @@
 [project]
 name = "enterprise-doc-qa-backend"
-version = "0.2.0"
+version = "0.3.0"
 description = "Retrieval-augmented question answering over company documents, with cited sources"
 license = "MIT"
 requires-python = ">=3.12"

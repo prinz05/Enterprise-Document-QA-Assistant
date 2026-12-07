@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-07
 
 - Copy an answer with one click, and retry a question that failed or was stopped.
 - Dark mode that follows the system setting, visible keyboard focus, and no animation when reduced motion is requested.
 - Answers show Markdown tables, and each `[n]` marker opens the source it refers to.
 - The chat no longer scrolls to the bottom while you are reading further up.
 - Suggested questions are now a setting (`SUGGESTED_QUESTIONS`) and none are shown by default; they were fixed to the sample documents.
-- The API reports the release version (0.2.0) instead of a hard-coded 1.0.0.
+- The API reports the release version instead of a hard-coded 1.0.0.
 
 ## 0.2.0 - 2026-12-07
 
