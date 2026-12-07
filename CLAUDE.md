@@ -16,6 +16,9 @@ Architecture: `docs/architecture.md`. Settings: `docs/configuration.md`.
 
 ## Commands
 
+Shortcuts: `/check [backend|frontend|e2e|audit|all]` runs the CI checks locally; `/release x.y.z` prepares a
+release branch and `/release tag x.y.z` tags it after merge (see `.claude/skills/`).
+
 Backend (run in `backend/`, Python 3.12, venv at `backend/.venv`; on Windows use `.venv/Scripts/`):
 
 ```bash
