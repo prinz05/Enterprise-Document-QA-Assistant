@@ -18,7 +18,7 @@ people only get answers from documents they are allowed to see. **Langfuse** tra
 > [`docs/`](docs/): [Architecture](docs/architecture.md) · [API](docs/api.md) ·
 > [Evaluation](docs/evaluation.md) · [Configuration](docs/configuration.md).
 
-![Chat interface showing a cited answer, and the document list with private, shared and failed uploads](docs/screenshot.png)
+![Chat interface showing a cited answer with its source passage open, beside the conversation and document lists](docs/screenshot.png)
 
 <sub>Screenshot taken in offline demo mode (`LLM_PROVIDER=fake`): answers are the best-matching sentence from
 the retrieved passage, and token/cost counters read 0 because no model is called. With Bedrock, Claude writes

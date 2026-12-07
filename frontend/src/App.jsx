@@ -53,6 +53,7 @@ function Workspace({ user, onSignOut }) {
   const [view, setView] = useState("chat"); // "chat" | "admin"
   const [changingPassword, setChangingPassword] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
+  const [unanswered, setUnanswered] = useState(null); // {id, text} of a question that got no answer
   const messagesRef = useRef(null);
   const followRef = useRef(true); // keep the newest text in view until the reader scrolls up
   const abortRef = useRef(null);
@@ -108,6 +109,7 @@ function Workspace({ user, onSignOut }) {
     followRef.current = true;
     setActiveId(id);
     setError("");
+    setUnanswered(null);
     try {
       setMessages(await api.getMessages(id));
     } catch (e) {
@@ -120,6 +122,7 @@ function Workspace({ user, onSignOut }) {
     setActiveId(null);
     setMessages([]);
     setError("");
+    setUnanswered(null);
   }
 
   async function deleteConversation(id) {
@@ -137,15 +140,17 @@ function Workspace({ user, onSignOut }) {
     if (!text || busy) return;
     setInput("");
     setError("");
+    setUnanswered(null);
     setBusy(true);
     followRef.current = true; // a new question always jumps to the bottom
 
+    const userId = `user-${Date.now()}`;
     const pendingId = `pending-${Date.now()}`;
     const update = (patch) =>
       setMessages((list) => list.map((m) => (m.id === pendingId ? { ...m, ...patch(m) } : m)));
     setMessages((m) => [
       ...m,
-      { id: `user-${Date.now()}`, role: "user", content: text },
+      { id: userId, role: "user", content: text },
       { id: pendingId, role: "assistant", content: "", streaming: true, status: "Starting" },
     ]);
 
@@ -187,11 +192,17 @@ function Workspace({ user, onSignOut }) {
     } catch (e) {
       // Drop the unfinished answer: the server only saves complete turns.
       setMessages((list) => list.filter((m) => m.id !== pendingId));
+      setUnanswered({ id: userId, text });
       if (e.name !== "AbortError") setError(e.message);
     } finally {
       abortRef.current = null;
       setBusy(false);
     }
+  }
+
+  function retry() {
+    setMessages((list) => list.filter((m) => m.id !== unanswered.id)); // send() adds the question again
+    send(unanswered.text);
   }
 
   function stop() {
@@ -219,6 +230,8 @@ function Workspace({ user, onSignOut }) {
   }
 
   const readyCount = documents.filter((d) => d.status === "ready").length;
+  // Only offered while the unanswered question is on screen (the reader may have switched conversations).
+  const canRetry = !busy && messages.some((m) => m.id === unanswered?.id);
 
   return (
     <div className="layout">
@@ -274,6 +287,14 @@ function Workspace({ user, onSignOut }) {
           {messages.map((m) => (
             <ChatMessage key={m.id} message={m} />
           ))}
+          {canRetry && (
+            <div className="retry muted">
+              No answer to this question.
+              <button type="button" className="tiny" onClick={retry}>
+                Retry
+              </button>
+            </div>
+          )}
         </section>
 
         {error && (

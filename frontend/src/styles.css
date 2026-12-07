@@ -1,15 +1,43 @@
 :root {
+  color-scheme: light dark;
   --bg: #f6f7f9;
   --panel: #ffffff;
   --border: #e3e6ea;
   --text: #1d2330;
   --muted: #6b7280;
-  --accent: #2f5bea;
+  --accent: #2f5bea; /* accent-coloured text and borders */
+  --accent-fill: #2f5bea; /* backgrounds that carry white text */
   --accent-soft: #eaf0ff;
   --danger: #b42318;
+  --danger-soft: #fef3f2;
+  --success: #166534;
+  --success-soft: #e7f6ec;
+  --success-border: #b7e0c4;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--text);
   background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151c;
+    --panel: #1a1f29;
+    --border: #2e3543;
+    --text: #e6e9ef;
+    --muted: #9aa3b2;
+    --accent: #8aa8ff;
+    --accent-soft: #232d4a;
+    --danger: #ff9b90;
+    --danger-soft: #3a2022;
+    --success: #8fd6a6;
+    --success-soft: #17301f;
+    --success-border: #2b5138;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 * {
@@ -20,9 +48,16 @@ body {
   margin: 0;
 }
 
+input,
+textarea {
+  color: var(--text);
+  background: var(--panel);
+}
+
 button {
   font: inherit;
   cursor: pointer;
+  color: var(--text);
   border: 1px solid var(--border);
   background: var(--panel);
   border-radius: 8px;
@@ -36,8 +71,8 @@ button:disabled {
 
 button.primary,
 .composer button {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: white;
 }
 
@@ -183,7 +218,7 @@ button.icon:hover {
 
 .msg.user {
   align-self: flex-end;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: white;
 }
 
@@ -252,6 +287,18 @@ button.cite-marker:hover {
   background: var(--bg);
 }
 
+.msg-actions:not(:empty) {
+  margin-top: 8px;
+}
+
+.retry {
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
 .meta {
   margin-top: 8px;
   font-size: 12px;
@@ -261,7 +308,7 @@ button.cite-marker:hover {
   margin: 0 24px;
   padding: 8px 12px;
   border-radius: 8px;
-  background: #fef3f2;
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
@@ -464,7 +511,7 @@ button.tiny {
 }
 
 .badge.failed {
-  background: #fef3f2;
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
@@ -566,9 +613,9 @@ button.danger {
 }
 
 .notice {
-  background: #e7f6ec;
-  border: 1px solid #b7e0c4;
-  color: #166534;
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+  color: var(--success);
   border-radius: 8px;
   padding: 8px 12px;
   margin: 8px 0;
@@ -675,4 +722,18 @@ button.danger {
   text-align: center;
   font-size: 13px;
   margin: 0;
+}
+
+/* Names that clip their overflow would also clip an outline drawn outside them. */
+.list li .link:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
