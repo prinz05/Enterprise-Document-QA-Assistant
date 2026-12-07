@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The real-model evaluation workflow runs only when started by hand, since every run costs money.
+- The release version is written in one place, `backend/app/__init__.py`; `pyproject.toml` and the API read it from there.
+
 ## 0.4.0 - 2026-12-07
 
 - A sun and moon button switches between light and dark mode; until you use it, the system setting applies.
