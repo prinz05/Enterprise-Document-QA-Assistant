@@ -42,6 +42,7 @@ The admin panel (users, documents, invitations and the activity log):
 - **Admin panel.** Create the first admin with `ADMIN_EMAIL` / `ADMIN_PASSWORD`; admins manage users (disable, promote, reset password, delete) and documents without seeing anyone's chats.
 - **Hardened by default.** Login rate limiting, server-generated conversation ids, chunked upload limits, security headers, a non-root container, readiness checks and request-id logging. See [Operations and security notes](docs/architecture.md#operations-and-security-notes).
 - **Measured quality.** Langfuse tracing and a 36-question eval set track accuracy, latency and cost across changes.
+- **Answer feedback.** Thumbs up / down on every answer; rated answers can be exported as draft eval questions (see [Evaluation](docs/evaluation.md)), and admins see only the totals.
 
 ## Architecture
 

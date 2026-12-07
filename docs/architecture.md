@@ -86,6 +86,7 @@ backend/
     dataset.jsonl      36 evaluation questions in 5 categories
     run_eval.py        evaluation runner and run-to-run comparison
     generate_dataset.py drafts questions from your own documents for review
+    export_feedback.py drafts questions from answers people rated thumbs up / down
   constraints.txt      pinned dependency versions used by the Docker build
   tests/               offline test suite
 frontend/              React (Vite) chat interface
