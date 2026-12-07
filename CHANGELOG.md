@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-07
 
 - Quality and security tooling: ESLint for the frontend, a backend coverage floor (84%), `pip-audit` and `npm audit`, CodeQL, and Trivy image scans in CI.
 - The frontend container now runs nginx as an unprivileged user and listens on port 8080 inside the container (still published on 3000).
