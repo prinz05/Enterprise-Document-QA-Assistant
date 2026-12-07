@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The real-model evaluation workflow runs only when started by hand, since every run costs money.
+- Thumbs up / down on answers. Pressing the chosen one again takes the rating back. Admins see the totals;
+  `python -m eval.export_feedback` turns rated answers into draft eval questions for review.
 - The release version is written in one place, `backend/app/__init__.py`; `pyproject.toml` and the API read it from there.
 
 ## 0.4.0 - 2026-12-07

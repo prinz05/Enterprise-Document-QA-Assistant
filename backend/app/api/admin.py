@@ -124,6 +124,8 @@ async def stats(admin: db.User = Depends(require_admin), session: AsyncSession =
         input_tokens=int(usage[0]),
         output_tokens=int(usage[1]),
         cost_usd=round(float(usage[2]), 6),
+        answers_rated_up=await count(select(func.count(db.Message.id)).where(db.Message.rating == "up")),
+        answers_rated_down=await count(select(func.count(db.Message.id)).where(db.Message.rating == "down")),
     )
 
 

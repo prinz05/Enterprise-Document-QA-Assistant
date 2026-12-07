@@ -56,6 +56,21 @@ describe("ChatMessage", () => {
     expect(html).toContain('href="https://example.com"');
   });
 
+  it("offers thumbs up and down on a saved answer, showing the stored rating", () => {
+    const html = renderToString(<ChatMessage message={assistant("Answer", { id: "m1", rating: "down" })} />);
+    expect(html).toContain('aria-label="Good answer"');
+    expect(html).toContain('class="tiny rate chosen" aria-pressed="true" aria-label="Bad answer"');
+    expect(html).toContain('aria-pressed="false" aria-label="Good answer"');
+    expect(html).toContain("Thanks for the feedback");
+  });
+
+  it("offers no rating while an answer is still streaming or not yet saved", () => {
+    const streaming = renderToString(<ChatMessage message={assistant("Part", { id: "pending-1", streaming: true })} />);
+    const unsaved = renderToString(<ChatMessage message={assistant("Answer")} />);
+    expect(streaming).not.toContain("Good answer");
+    expect(unsaved).not.toContain("Good answer");
+  });
+
   it("shows a user's own question as plain text", () => {
     const html = renderToString(<ChatMessage message={{ role: "user", content: "**not bold**" }} />);
     expect(html).toContain("**not bold**");

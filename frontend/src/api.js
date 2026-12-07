@@ -113,5 +113,6 @@ export const api = {
   adminDeleteDocument: (id) => request(`/api/admin/documents/${id}`, { method: "DELETE" }),
   listConversations: () => request("/api/conversations"),
   getMessages: (id) => request(`/api/conversations/${id}/messages`),
+  rateAnswer: (messageId, rating) => request(`/api/messages/${messageId}/feedback`, json("PUT", { rating })),
   deleteConversation: (id) => request(`/api/conversations/${id}`, { method: "DELETE" }),
 };

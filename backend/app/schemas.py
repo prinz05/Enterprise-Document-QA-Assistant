@@ -66,7 +66,17 @@ class MessageOut(BaseModel):
     input_tokens: int | None = None
     output_tokens: int | None = None
     cost_usd: float | None = None
+    rating: Literal["up", "down"] | None = None
     created_at: datetime
+
+
+class Feedback(BaseModel):
+    rating: Literal["up", "down"] | None  # None takes the rating back
+
+
+class FeedbackOut(BaseModel):
+    message_id: str
+    rating: Literal["up", "down"] | None
 
 
 class DocumentOut(BaseModel):
@@ -190,6 +200,8 @@ class AdminStats(BaseModel):
     input_tokens: int
     output_tokens: int
     cost_usd: float
+    answers_rated_up: int = 0
+    answers_rated_down: int = 0
 
 
 class AuditOut(BaseModel):
