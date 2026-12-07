@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     # Per signed-in user. Every question costs model calls, so these protect your bill. 0 disables a limit.
     chat_rate_limit_per_minute: int = 20
     upload_rate_limit_per_hour: int = 30
+    # Thumbs up / down clicks per user per minute; cheap, but each one is a database write.
+    feedback_rate_limit_per_minute: int = 60
     max_files_per_upload: int = 20
     # Most tokens (input + output) one user may use per UTC day. 0 = unlimited.
     daily_token_budget_per_user: int = 0

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Rating answers is rate limited per user (`FEEDBACK_RATE_LIMIT_PER_MINUTE`, default 60).
+- Code formatting is checked in CI (Ruff for the backend, Prettier for the frontend).
+
 ## 0.5.0 - 2026-12-07
 
 - Thumbs up / down on answers. Pressing the chosen one again takes the rating back. Admins see the totals;

@@ -134,8 +134,10 @@ async def judge(grader, question: str, answer: str, context: str, reference: str
             ),
         ]
     )
-    text = msg.content if isinstance(msg.content, str) else "".join(
-        b.get("text", "") for b in msg.content if isinstance(b, dict)
+    text = (
+        msg.content
+        if isinstance(msg.content, str)
+        else "".join(b.get("text", "") for b in msg.content if isinstance(b, dict))
     )
     try:
         start, end = text.index("{"), text.rindex("}") + 1
@@ -240,9 +242,7 @@ async def evaluate(args: argparse.Namespace) -> dict:
                 sum(s in expected for s in cited_sources) / len(cited_sources) if cited_sources else 0.0
             )
             must = item.get("must_include", [])
-            row["keyword_recall"] = (
-                sum(m.lower() in answer.lower() for m in must) / len(must) if must else 1.0
-            )
+            row["keyword_recall"] = sum(m.lower() in answer.lower() for m in must) / len(must) if must else 1.0
         else:
             row["abstained"] = float(not cited_sources or answer == NO_ANSWER)
 
@@ -252,10 +252,21 @@ async def evaluate(args: argparse.Namespace) -> dict:
         row["judge_reason"] = verdict["reason"]
 
         handler = next((cb for cb in config["callbacks"] if cb is not usage_cb), None)
-        score_langfuse(handler, {k: row.get(k) for k in (
-            "retrieval_hit", "source_recall", "citation_precision", "keyword_recall", "abstained",
-            "judge_faithfulness", "judge_correctness",
-        )})
+        score_langfuse(
+            handler,
+            {
+                k: row.get(k)
+                for k in (
+                    "retrieval_hit",
+                    "source_recall",
+                    "citation_precision",
+                    "keyword_recall",
+                    "abstained",
+                    "judge_faithfulness",
+                    "judge_correctness",
+                )
+            },
+        )
         rows.append(row)
         print(
             f"  {item['id']:<24} {latency_ms:>6} ms  "
@@ -279,8 +290,7 @@ async def evaluate(args: argparse.Namespace) -> dict:
         },
         "summary": summary,
         "by_category": {
-            cat: summarize([r for r in rows if r["category"] == cat])
-            for cat in sorted({r["category"] for r in rows})
+            cat: summarize([r for r in rows if r["category"] == cat]) for cat in sorted({r["category"] for r in rows})
         },
         "results": rows,
     }

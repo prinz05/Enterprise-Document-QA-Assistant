@@ -76,7 +76,5 @@ def trace_id_of(config: dict) -> str | None:
 def summarize_usage(usage: UsageMetadataCallbackHandler, settings: Settings) -> dict:
     input_tokens = sum(u.get("input_tokens", 0) for u in usage.usage_metadata.values())
     output_tokens = sum(u.get("output_tokens", 0) for u in usage.usage_metadata.values())
-    cost = (
-        input_tokens * settings.price_input_per_mtok + output_tokens * settings.price_output_per_mtok
-    ) / 1_000_000
+    cost = (input_tokens * settings.price_input_per_mtok + output_tokens * settings.price_output_per_mtok) / 1_000_000
     return {"input_tokens": input_tokens, "output_tokens": output_tokens, "cost_usd": round(cost, 6)}

@@ -34,8 +34,10 @@ def test_dataset_is_consistent_with_the_sample_documents():
 def test_unreviewed_items_are_skipped_by_default(tmp_path):
     path = tmp_path / "d.jsonl"
     path.write_text(
-        "\n".join(json.dumps({"id": i, "reviewed": r}) for i, r in [("a", True), ("b", False)]) + "\n"
-        + json.dumps({"id": "c"}) + "\n",
+        "\n".join(json.dumps({"id": i, "reviewed": r}) for i, r in [("a", True), ("b", False)])
+        + "\n"
+        + json.dumps({"id": "c"})
+        + "\n",
         encoding="utf-8",
     )
     assert [i["id"] for i in load_dataset(path)] == ["a", "c"]

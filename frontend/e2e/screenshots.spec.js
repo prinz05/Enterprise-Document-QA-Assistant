@@ -21,7 +21,12 @@ test("chat and admin screenshots", async ({ page, browser }) => {
   await uploadSampleDocument(page);
   await ask(page, "How many PTO days can I carry over?");
   await expect(page.locator(".msg.assistant").last().locator(".sources")).toBeVisible();
-  await page.locator(".msg.assistant").last().getByRole("button", { name: /employee_handbook\.md/ }).first().click();
+  await page
+    .locator(".msg.assistant")
+    .last()
+    .getByRole("button", { name: /employee_handbook\.md/ })
+    .first()
+    .click();
   await page.locator(".msg.assistant").last().getByRole("button", { name: "Good answer" }).click();
   await expect(page.getByText("Thanks for the feedback")).toBeVisible();
   await page.screenshot({ path: path.join(docs, "screenshot.png") });

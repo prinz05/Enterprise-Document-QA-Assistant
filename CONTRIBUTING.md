@@ -20,9 +20,11 @@ The default `LLM_PROVIDER=fake` runs everything offline, so no AWS account is ne
 ## Before you open a pull request
 
 ```bash
-cd backend  && ruff check . && mypy && pytest -q --cov=app
-cd frontend && npm run lint && npm test && npm run build
+cd backend  && ruff check . && ruff format --check . && mypy && pytest -q --cov=app
+cd frontend && npm run lint && npm run format:check && npm test && npm run build
 ```
+
+To fix formatting rather than only check it: `ruff format .` in `backend`, `npm run format` in `frontend`.
 
 CI runs the same checks, plus browser end-to-end tests, a Postgres migration test, `pip-audit`, CodeQL and a
 container scan. Coverage must stay at or above the threshold in `backend/pyproject.toml`.

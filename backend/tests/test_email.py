@@ -89,6 +89,7 @@ def test_verification_links_are_bound_to_the_address_and_expire(verifying):
     sign_up(verifying)
     good = verifying.mailer.link("new@example.com", "verify")
     assert len(good) < 40  # short enough to read and paste
+
     async def user_id():
         engine = db.make_engine(verifying.app.state.settings.database_url)
         async with db.make_sessionmaker(engine)() as s:
@@ -269,7 +270,11 @@ def test_smtp_mailer_sends_through_the_server(monkeypatch):
 
     monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
     settings = Settings(
-        _env_file=None, mail_provider="smtp", smtp_host="mail.example.com", smtp_user="u", smtp_password="p",
+        _env_file=None,
+        mail_provider="smtp",
+        smtp_host="mail.example.com",
+        smtp_user="u",
+        smtp_password="p",
         smtp_from="app@example.com",
     )
     asyncio.run(SmtpMailer(settings).send("to@example.com", "Hello", "Body text"))

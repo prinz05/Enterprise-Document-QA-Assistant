@@ -55,7 +55,7 @@ export default function AdminPanel({ currentUser, onClose }) {
 
   function deleteUser(user) {
     const ok = window.confirm(
-      `Delete ${user.email}?\n\nThis permanently removes their ${user.document_count} document(s) and ${user.conversation_count} conversation(s).`
+      `Delete ${user.email}?\n\nThis permanently removes their ${user.document_count} document(s) and ${user.conversation_count} conversation(s).`,
     );
     if (ok) run(() => api.adminDeleteUser(user.id), `${user.email} was deleted.`);
   }
@@ -78,8 +78,8 @@ export default function AdminPanel({ currentUser, onClose }) {
 
       <div className="admin-body">
         <p className="muted">
-          Admins manage accounts and see document names and status. Other people&apos;s conversations and document
-          text are never shown.
+          Admins manage accounts and see document names and status. Other people&apos;s conversations and document text
+          are never shown.
         </p>
         {error && (
           <div className="error" role="alert">
@@ -96,7 +96,9 @@ export default function AdminPanel({ currentUser, onClose }) {
           <div className="stats">
             <div>
               <strong>{stats.users}</strong>
-              <span>users ({stats.active_users} active, {stats.admins} admin)</span>
+              <span>
+                users ({stats.active_users} active, {stats.admins} admin)
+              </span>
             </div>
             <div>
               <strong>{stats.documents}</strong>
@@ -206,9 +208,7 @@ export default function AdminPanel({ currentUser, onClose }) {
                         className="tiny"
                         disabled={self}
                         title={self ? "You can't change your own account" : ""}
-                        onClick={() =>
-                          run(() => api.adminUpdateUser(u.id, { is_active: !u.is_active }))
-                        }
+                        onClick={() => run(() => api.adminUpdateUser(u.id, { is_active: !u.is_active }))}
                       >
                         {u.is_active ? "Disable" : "Enable"}
                       </button>

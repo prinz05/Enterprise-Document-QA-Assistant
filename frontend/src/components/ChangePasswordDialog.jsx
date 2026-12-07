@@ -43,10 +43,31 @@ export default function ChangePasswordDialog({ onClose, onSignOutEverywhere }) {
           </>
         ) : (
           <>
-            <PasswordField label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" minLength={1} autoFocus />
-            <PasswordField label="New password (8+ characters)" value={next} onChange={setNext} autoComplete="new-password" />
-            <PasswordField label="Repeat new password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
-            {error && <div className="error inline" role="alert">{error}</div>}
+            <PasswordField
+              label="Current password"
+              value={current}
+              onChange={setCurrent}
+              autoComplete="current-password"
+              minLength={1}
+              autoFocus
+            />
+            <PasswordField
+              label="New password (8+ characters)"
+              value={next}
+              onChange={setNext}
+              autoComplete="new-password"
+            />
+            <PasswordField
+              label="Repeat new password"
+              value={confirm}
+              onChange={setConfirm}
+              autoComplete="new-password"
+            />
+            {error && (
+              <div className="error inline" role="alert">
+                {error}
+              </div>
+            )}
             <button className="primary" type="submit" disabled={busy}>
               {busy ? "Please wait…" : "Change password"}
             </button>

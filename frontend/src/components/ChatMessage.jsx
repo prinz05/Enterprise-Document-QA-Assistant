@@ -115,7 +115,8 @@ export default function ChatMessage({ message }) {
 
       {m.role === "assistant" && m.latency_ms != null && (
         <div className="meta muted">
-          {(m.latency_ms / 1000).toFixed(2)} s · {m.input_tokens ?? 0} in / {m.output_tokens ?? 0} out tokens · {money(m.cost_usd)}
+          {(m.latency_ms / 1000).toFixed(2)} s · {m.input_tokens ?? 0} in / {m.output_tokens ?? 0} out tokens ·{" "}
+          {money(m.cost_usd)}
           {m.rewritten_query && <> · searched: “{m.rewritten_query}”</>}
         </div>
       )}

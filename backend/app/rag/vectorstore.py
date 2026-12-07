@@ -63,9 +63,7 @@ def access_filter(user_id: str | None) -> qm.Filter | None:
 
 def _document_filter(document_id: str) -> qm.FilterSelector:
     return qm.FilterSelector(
-        filter=qm.Filter(
-            must=[qm.FieldCondition(key="metadata.document_id", match=qm.MatchValue(value=document_id))]
-        )
+        filter=qm.Filter(must=[qm.FieldCondition(key="metadata.document_id", match=qm.MatchValue(value=document_id))])
     )
 
 

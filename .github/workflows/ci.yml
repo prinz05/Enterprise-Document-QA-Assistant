@@ -30,6 +30,7 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
+      - run: ruff format --check .
       - run: mypy
       - run: pytest -q --cov=app --cov-report=term-missing --cov-report=xml
         env:
@@ -60,6 +61,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm run format:check
       - run: npm test
       - run: npm audit --audit-level=high --omit=dev
       - run: npm run build

@@ -42,9 +42,7 @@ def test_rejects_unsupported_file(client, alice):
 
 
 def test_unreadable_file_is_marked_failed(client, alice):
-    response = client.post(
-        "/api/documents", files=[("files", ("empty.txt", b"   \n  ", "text/plain"))], headers=alice
-    )
+    response = client.post("/api/documents", files=[("files", ("empty.txt", b"   \n  ", "text/plain"))], headers=alice)
     assert response.status_code == 202
     [doc] = client.get("/api/documents", headers=alice).json()
     assert doc["status"] == "failed"

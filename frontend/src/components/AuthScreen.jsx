@@ -92,7 +92,8 @@ export default function AuthScreen({ onSignedIn }) {
   let subtitle = "Sign in to ask questions about your documents.";
   if (mode === "forgot") subtitle = "Enter your email and we will send you a link to reset your password.";
   else if (mode === "reset") subtitle = "Choose a new password.";
-  else if (!isLogin) subtitle = invite ? "You've been invited. Choose a password to create your account." : "Create an account.";
+  else if (!isLogin)
+    subtitle = invite ? "You've been invited. Choose a password to create your account." : "Create an account.";
 
   return (
     <div className="auth">
@@ -102,25 +103,25 @@ export default function AuthScreen({ onSignedIn }) {
         <h1>Enterprise Document Q&amp;A</h1>
         <p className="muted">{subtitle}</p>
         {mode !== "reset" && (
-        <label>
-          Email
-          <input
-            type="email"
-            autoComplete="email"
-            value={email}
-            readOnly={!isLogin && lockedEmail}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-        </label>
+          <label>
+            Email
+            <input
+              type="email"
+              autoComplete="email"
+              value={email}
+              readOnly={!isLogin && lockedEmail}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </label>
         )}
         {mode !== "forgot" && (
-        <PasswordField
-          label={mode === "reset" ? "New password" : "Password"}
-          value={password}
-          onChange={setPassword}
-          autoComplete={isLogin ? "current-password" : "new-password"}
-        />
+          <PasswordField
+            label={mode === "reset" ? "New password" : "Password"}
+            value={password}
+            onChange={setPassword}
+            autoComplete={isLogin ? "current-password" : "new-password"}
+          />
         )}
         {notice && (
           <div className="notice" role="status">
@@ -133,15 +134,35 @@ export default function AuthScreen({ onSignedIn }) {
           </div>
         )}
         <button className="primary" type="submit" disabled={busy}>
-          {busy ? "Please wait…" : { login: "Sign in", register: "Create account", forgot: "Send reset link", reset: "Set new password" }[mode]}
+          {busy
+            ? "Please wait…"
+            : { login: "Sign in", register: "Create account", forgot: "Send reset link", reset: "Set new password" }[
+                mode
+              ]}
         </button>
         {isLogin && (
-          <button type="button" className="link center" onClick={() => { setMode("forgot"); setError(""); setNotice(""); }}>
+          <button
+            type="button"
+            className="link center"
+            onClick={() => {
+              setMode("forgot");
+              setError("");
+              setNotice("");
+            }}
+          >
             Forgot your password?
           </button>
         )}
         {mode === "forgot" || mode === "reset" ? (
-          <button type="button" className="link center" onClick={() => { setMode("login"); setError(""); setNotice(""); }}>
+          <button
+            type="button"
+            className="link center"
+            onClick={() => {
+              setMode("login");
+              setError("");
+              setNotice("");
+            }}
+          >
             Back to sign in
           </button>
         ) : canRegister ? (

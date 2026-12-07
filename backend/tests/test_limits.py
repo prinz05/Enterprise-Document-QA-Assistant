@@ -46,6 +46,20 @@ def test_uploads_are_limited_per_user(tmp_path):
         assert c.post("/api/documents", files=files, headers=alice).status_code == 429
 
 
+def test_rating_answers_is_limited_per_user(tmp_path):
+    with app_client(tmp_path, feedback_rate_limit_per_minute=2) as c:
+        alice, bob = register(c, "alice@example.com"), register(c, "bob@example.com")
+        upload(c, alice)
+        message_id = ask(c, alice).json()["message_id"]
+
+        def rate(headers, rating="up"):
+            return c.put(f"/api/messages/{message_id}/feedback", json={"rating": rating}, headers=headers)
+
+        assert [rate(alice, r).status_code for r in ("up", "down", None)] == [200, 200, 429]
+        assert "too quickly" in rate(alice).json()["detail"]
+        assert rate(bob).status_code == 404  # a separate allowance per user (and not bob's answer, hence 404)
+
+
 def test_too_many_files_in_one_upload_are_rejected(tmp_path):
     with app_client(tmp_path, max_files_per_upload=2) as c:
         alice = register(c)
@@ -76,8 +90,11 @@ def test_daily_token_budget_blocks_further_questions(tmp_path):
                 await s.flush()
                 s.add(
                     db.Message(
-                        conversation_id=conversation.id, role="assistant", content="x",
-                        input_tokens=tokens, output_tokens=0,
+                        conversation_id=conversation.id,
+                        role="assistant",
+                        content="x",
+                        input_tokens=tokens,
+                        output_tokens=0,
                     )
                 )
                 await s.commit()
@@ -229,7 +246,7 @@ def test_an_invitation_can_be_emailed_and_the_link_still_works(tmp_path):
         admin = admin_with_mailer(c, mailer)
         r = c.post("/api/admin/invites", json={"email": "New@Example.com", "send_email": True}, headers=admin)
         assert r.status_code == 201 and r.json()["emailed"] is True
-        (to, subject, body), = mailer.sent
+        ((to, subject, body),) = mailer.sent
         assert to == "new@example.com" and "invited" in subject.lower()
         assert r.json()["link"] in body and ADMIN[0] in body
         assert sign_up(c, "new@example.com", r.json()["link"].split("invite=")[1]).status_code == 201

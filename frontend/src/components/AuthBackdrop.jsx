@@ -11,7 +11,14 @@ export default function AuthBackdrop() {
 
   return (
     <div className="auth-backdrop" aria-hidden="true">
-      <Aurora colorStops={COLORS} lightMode={!dark} opacity={dark ? 0.55 : 0.45} speed={0.6} mouseInteraction={false} dpr={0.5} />
+      <Aurora
+        colorStops={COLORS}
+        lightMode={!dark}
+        opacity={dark ? 0.55 : 0.45}
+        speed={0.6}
+        mouseInteraction={false}
+        dpr={0.5}
+      />
     </div>
   );
 }

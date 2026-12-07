@@ -74,7 +74,10 @@ function Workspace({ user, onSignOut }) {
   }, [refresh]);
 
   useEffect(() => {
-    api.suggestions().then(setSuggestions).catch(() => {}); // optional: the chat works without them
+    api
+      .suggestions()
+      .then(setSuggestions)
+      .catch(() => {}); // optional: the chat works without them
   }, []);
 
   // Uploads are indexed in the background: poll until none is still processing, backing off from 2 s to 10 s.
@@ -147,8 +150,7 @@ function Workspace({ user, onSignOut }) {
 
     const userId = `user-${Date.now()}`;
     const pendingId = `pending-${Date.now()}`;
-    const update = (patch) =>
-      setMessages((list) => list.map((m) => (m.id === pendingId ? { ...m, ...patch(m) } : m)));
+    const update = (patch) => setMessages((list) => list.map((m) => (m.id === pendingId ? { ...m, ...patch(m) } : m)));
     setMessages((m) => [
       ...m,
       { id: userId, role: "user", content: text },
@@ -186,7 +188,7 @@ function Workspace({ user, onSignOut }) {
             throw new Error(event.detail);
           }
         },
-        controller.signal
+        controller.signal,
       );
       if (!finished) throw new Error("The connection closed before the answer finished.");
       refresh();
@@ -254,88 +256,88 @@ function Workspace({ user, onSignOut }) {
       {view === "admin" && user.is_admin ? (
         <AdminPanel currentUser={user} onClose={() => setView("chat")} />
       ) : (
-      <main className="chat">
-        <header className="chat-header">
-          <h1>Enterprise Document Q&amp;A</h1>
-          <span className="muted">Answers grounded in your documents, with citations</span>
-          <ThemeToggle className="push-right" />
-        </header>
+        <main className="chat">
+          <header className="chat-header">
+            <h1>Enterprise Document Q&amp;A</h1>
+            <span className="muted">Answers grounded in your documents, with citations</span>
+            <ThemeToggle className="push-right" />
+          </header>
 
-        <section
-          className="messages"
-          aria-live="polite"
-          aria-busy={busy}
-          ref={messagesRef}
-          onScroll={(e) => {
-            followRef.current = isNearBottom(e.currentTarget);
-          }}
-        >
-          {messages.length === 0 && (
-            <div className="empty">
-              <p>
-                {readyCount === 0
-                  ? "Upload PDF, DOCX, Markdown or text files in the sidebar, then ask a question."
-                  : `Ask anything about the ${readyCount} document(s) you can access.`}
-              </p>
-              <div className="suggestions">
-                {suggestions.map((s) => (
-                  <button key={s} onClick={() => send(s)} disabled={busy}>
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {messages.map((m) => (
-            <ChatMessage key={m.id} message={m} />
-          ))}
-          {canRetry && (
-            <div className="retry muted">
-              No answer to this question.
-              <button type="button" className="tiny" onClick={retry}>
-                Retry
-              </button>
-            </div>
-          )}
-        </section>
-
-        {error && (
-          <div className="error" role="alert">
-            {error}
-          </div>
-        )}
-
-        <form
-          className="composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            send();
-          }}
-        >
-          <textarea
-            aria-label="Your question"
-            value={input}
-            placeholder="Ask a question about your documents…"
-            rows={2}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send();
-              }
+          <section
+            className="messages"
+            aria-live="polite"
+            aria-busy={busy}
+            ref={messagesRef}
+            onScroll={(e) => {
+              followRef.current = isNearBottom(e.currentTarget);
             }}
-          />
-          {busy ? (
-            <button type="button" className="stop" onClick={stop}>
-              Stop
-            </button>
-          ) : (
-            <button type="submit" disabled={!input.trim()}>
-              Send
-            </button>
+          >
+            {messages.length === 0 && (
+              <div className="empty">
+                <p>
+                  {readyCount === 0
+                    ? "Upload PDF, DOCX, Markdown or text files in the sidebar, then ask a question."
+                    : `Ask anything about the ${readyCount} document(s) you can access.`}
+                </p>
+                <div className="suggestions">
+                  {suggestions.map((s) => (
+                    <button key={s} onClick={() => send(s)} disabled={busy}>
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {messages.map((m) => (
+              <ChatMessage key={m.id} message={m} />
+            ))}
+            {canRetry && (
+              <div className="retry muted">
+                No answer to this question.
+                <button type="button" className="tiny" onClick={retry}>
+                  Retry
+                </button>
+              </div>
+            )}
+          </section>
+
+          {error && (
+            <div className="error" role="alert">
+              {error}
+            </div>
           )}
-        </form>
-      </main>
+
+          <form
+            className="composer"
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
+            }}
+          >
+            <textarea
+              aria-label="Your question"
+              value={input}
+              placeholder="Ask a question about your documents…"
+              rows={2}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+            />
+            {busy ? (
+              <button type="button" className="stop" onClick={stop}>
+                Stop
+              </button>
+            ) : (
+              <button type="submit" disabled={!input.trim()}>
+                Send
+              </button>
+            )}
+          </form>
+        </main>
       )}
       {changingPassword && (
         <ChangePasswordDialog

@@ -9,5 +9,5 @@ initTheme(); // before the first paint, so a saved choice does not flash the oth
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <App />
-  </React.StrictMode>
+  </React.StrictMode>,
 );

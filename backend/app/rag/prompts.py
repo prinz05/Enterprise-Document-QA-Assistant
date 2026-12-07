@@ -39,9 +39,12 @@ Reply with JSON only: {"faithfulness": <int>, "correctness": <int>, "reason": "<
 
 
 # Changes automatically whenever a prompt changes, so traces and eval runs can be tied to exact wording.
-PROMPT_VERSION = "p-" + hashlib.sha1(
-    "|".join([CONTEXTUALIZE_SYSTEM, REWRITE_SYSTEM, RELEVANCE_SYSTEM, ANSWER_SYSTEM, JUDGE_SYSTEM]).encode()
-).hexdigest()[:8]
+PROMPT_VERSION = (
+    "p-"
+    + hashlib.sha1(
+        "|".join([CONTEXTUALIZE_SYSTEM, REWRITE_SYSTEM, RELEVANCE_SYSTEM, ANSWER_SYSTEM, JUDGE_SYSTEM]).encode()
+    ).hexdigest()[:8]
+)
 
 
 def format_passages(docs) -> str:

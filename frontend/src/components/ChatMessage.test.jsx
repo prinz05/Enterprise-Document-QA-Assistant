@@ -15,7 +15,9 @@ describe("ChatMessage", () => {
   });
 
   it("does not turn raw HTML in an answer into live markup", () => {
-    const html = renderToString(<ChatMessage message={assistant('Hi <img src=x onerror="alert(1)"> <script>alert(2)</script>')} />);
+    const html = renderToString(
+      <ChatMessage message={assistant('Hi <img src=x onerror="alert(1)"> <script>alert(2)</script>')} />,
+    );
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<script");
   });

@@ -81,8 +81,10 @@ async def generate(args: argparse.Namespace) -> int:
                     HumanMessage(f"Passage from {chunk.metadata['source']}:\n\n{chunk.page_content}"),
                 ]
             )
-        text = msg.content if isinstance(msg.content, str) else "".join(
-            b.get("text", "") for b in msg.content if isinstance(b, dict)
+        text = (
+            msg.content
+            if isinstance(msg.content, str)
+            else "".join(b.get("text", "") for b in msg.content if isinstance(b, dict))
         )
         data = parse_reply(text)
         if data is None:
@@ -105,7 +107,7 @@ async def generate(args: argparse.Namespace) -> int:
     out = Path(args.out)
     out.write_text("".join(json.dumps(item) + "\n" for item in items), encoding="utf-8")
     print(f"Wrote {len(items)} draft questions to {out} ({args.n - len(items)} passages skipped).")
-    print("Review them, set \"reviewed\": true on the ones you keep, then add them to your dataset.")
+    print('Review them, set "reviewed": true on the ones you keep, then add them to your dataset.')
     return 0
 
 
