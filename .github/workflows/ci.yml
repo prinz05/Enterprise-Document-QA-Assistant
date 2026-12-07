@@ -31,9 +31,16 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: mypy
-      - run: pytest -q --cov=app --cov-report=term-missing
+      - run: pytest -q --cov=app --cov-report=term-missing --cov-report=xml
         env:
           TEST_POSTGRES_URL: postgresql+asyncpg://rag:rag@localhost:5432/rag_test
+      - name: Dependency vulnerability audit
+        run: pip-audit -r constraints.txt --no-deps --disable-pip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-xml
+          path: backend/coverage.xml
+          retention-days: 14
       - name: Offline eval smoke test
         run: python -m eval.run_eval --label ci
         env:
@@ -52,7 +59,9 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm test
+      - run: npm audit --audit-level=high --omit=dev
       - run: npm run build
 
   e2e:
@@ -88,7 +97,17 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [backend, frontend]
     steps:
       - uses: actions/checkout@v7
-      - run: docker build ./backend
-      - run: docker build ./frontend
+      - run: docker build -t doc-qa-${{ matrix.image }} ./${{ matrix.image }}
+      - name: Scan image for known vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: doc-qa-${{ matrix.image }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
