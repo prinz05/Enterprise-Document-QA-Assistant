@@ -218,6 +218,40 @@ button.icon:hover {
   white-space: pre-wrap;
 }
 
+button.cite-marker {
+  border: none;
+  background: none;
+  padding: 0 1px;
+  color: var(--accent);
+  font-size: 0.85em;
+  vertical-align: baseline;
+}
+
+button.cite-marker:hover {
+  text-decoration: underline;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  margin: 0 0 8px;
+}
+
+.msg table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.msg th,
+.msg td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: left;
+}
+
+.msg th {
+  background: var(--bg);
+}
+
 .meta {
   margin-top: 8px;
   font-size: 12px;

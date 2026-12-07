@@ -60,8 +60,46 @@ test("upload a document, ask about it, and see where the answer came from", asyn
   await answer.getByRole("button", { name: /employee_handbook\.md/ }).first().click();
   await expect(answer.locator("blockquote")).toBeVisible();
 
+  // So does the [n] marker inside the answer itself.
+  await answer.getByRole("button", { name: /employee_handbook\.md/ }).first().click(); // close it again
+  await expect(answer.locator("blockquote")).toHaveCount(0);
+  await answer.locator(".cite-marker").first().click();
+  await expect(answer.locator("blockquote")).toBeVisible();
+
   // The conversation is kept.
   await expect(page.locator(".sidebar")).toContainText("Conversations");
+});
+
+test("a streaming answer does not pull the reader back down after they scroll up", async ({ page }) => {
+  // A hand-driven answer stream, so the test decides when each piece arrives.
+  await page.addInitScript(() => {
+    const realFetch = window.fetch.bind(window);
+    window.fetch = (url, options) => {
+      if (!String(url).includes("/api/chat/stream")) return realFetch(url, options);
+      const body = new ReadableStream({
+        start(controller) {
+          window.pushToken = (text) =>
+            controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type: "token", text })}\n\n`));
+        },
+      });
+      return Promise.resolve(new Response(body, { headers: { "Content-Type": "text/event-stream" } }));
+    };
+  });
+  await signUp(page);
+  await ask(page, "Tell me everything");
+
+  const box = page.locator(".messages");
+  const fromBottom = () => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  const push = (count) => page.evaluate((n) => window.pushToken("A long line.\n\n".repeat(n)), count);
+
+  await push(60);
+  await expect.poll(fromBottom).toBeLessThan(5); // follows while the reader is at the bottom
+
+  await box.evaluate((el) => el.scrollTo(0, 0));
+  await page.waitForTimeout(100); // let the scroll event arrive
+  await push(20);
+  await expect(page.locator(".msg.assistant p")).toHaveCount(80);
+  expect(await box.evaluate((el) => el.scrollTop)).toBe(0); // left where the reader put it
 });
 
 test("one person's private documents are invisible to another", async ({ page, browser }) => {
