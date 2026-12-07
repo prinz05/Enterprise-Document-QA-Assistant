@@ -188,6 +188,19 @@ def test_public_config_tells_the_login_screen_whether_sign_up_is_open(tmp_path):
         assert c.get("/api/config").json()["allow_registration"] is True
 
 
+def test_suggested_questions_are_for_signed_in_users_only(tmp_path):
+    with app_client(tmp_path, suggested_questions=["How much leave do I get?"]) as c:
+        assert c.get("/api/suggestions").status_code == 401
+        token = sign_up(c, "a@example.com").json()["access_token"]
+        response = c.get("/api/suggestions", headers={"Authorization": f"Bearer {token}"})
+        assert response.json() == ["How much leave do I get?"]
+        assert "suggested_questions" not in c.get("/api/config").json()
+
+
+def test_no_questions_are_suggested_by_default(client, alice):
+    assert client.get("/api/suggestions", headers=alice).json() == []
+
+
 def test_limits_show_up_in_upload_helper_still_works(client, alice):
     assert len(upload(client, alice)) == 5  # default limits don't get in the way of normal use
 

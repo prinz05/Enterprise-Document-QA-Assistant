@@ -5,12 +5,7 @@ import ChangePasswordDialog from "./components/ChangePasswordDialog.jsx";
 import AuthScreen from "./components/AuthScreen.jsx";
 import ChatMessage from "./components/ChatMessage.jsx";
 import Sidebar from "./components/Sidebar.jsx";
-
-const SUGGESTIONS = [
-  "How many PTO days can I carry over?",
-  "What is the minimum password length?",
-  "Can I fly business class?",
-];
+import { isNearBottom } from "./scroll.js";
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -57,7 +52,9 @@ function Workspace({ user, onSignOut }) {
   const [error, setError] = useState("");
   const [view, setView] = useState("chat"); // "chat" | "admin"
   const [changingPassword, setChangingPassword] = useState(false);
-  const bottomRef = useRef(null);
+  const [suggestions, setSuggestions] = useState([]);
+  const messagesRef = useRef(null);
+  const followRef = useRef(true); // keep the newest text in view until the reader scrolls up
   const abortRef = useRef(null);
 
   const refresh = useCallback(async () => {
@@ -73,6 +70,10 @@ function Workspace({ user, onSignOut }) {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    api.suggestions().then(setSuggestions).catch(() => {}); // optional: the chat works without them
+  }, []);
 
   // Uploads are indexed in the background: poll until none is still processing, backing off from 2 s to 10 s.
   const processing = documents.some((d) => d.status === "processing");
@@ -99,10 +100,12 @@ function Workspace({ user, onSignOut }) {
   }, [processing]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const box = messagesRef.current;
+    if (box && followRef.current) box.scrollTop = box.scrollHeight;
   }, [messages, busy]);
 
   async function openConversation(id) {
+    followRef.current = true;
     setActiveId(id);
     setError("");
     try {
@@ -113,6 +116,7 @@ function Workspace({ user, onSignOut }) {
   }
 
   function newConversation() {
+    followRef.current = true;
     setActiveId(null);
     setMessages([]);
     setError("");
@@ -134,6 +138,7 @@ function Workspace({ user, onSignOut }) {
     setInput("");
     setError("");
     setBusy(true);
+    followRef.current = true; // a new question always jumps to the bottom
 
     const pendingId = `pending-${Date.now()}`;
     const update = (patch) =>
@@ -241,7 +246,15 @@ function Workspace({ user, onSignOut }) {
           <span className="muted">Answers grounded in your documents, with citations</span>
         </header>
 
-        <section className="messages" aria-live="polite" aria-busy={busy}>
+        <section
+          className="messages"
+          aria-live="polite"
+          aria-busy={busy}
+          ref={messagesRef}
+          onScroll={(e) => {
+            followRef.current = isNearBottom(e.currentTarget);
+          }}
+        >
           {messages.length === 0 && (
             <div className="empty">
               <p>
@@ -250,7 +263,7 @@ function Workspace({ user, onSignOut }) {
                   : `Ask anything about the ${readyCount} document(s) you can access.`}
               </p>
               <div className="suggestions">
-                {SUGGESTIONS.map((s) => (
+                {suggestions.map((s) => (
                   <button key={s} onClick={() => send(s)} disabled={busy}>
                     {s}
                   </button>
@@ -261,7 +274,6 @@ function Workspace({ user, onSignOut }) {
           {messages.map((m) => (
             <ChatMessage key={m.id} message={m} />
           ))}
-          <div ref={bottomRef} />
         </section>
 
         {error && (

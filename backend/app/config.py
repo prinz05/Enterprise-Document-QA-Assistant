@@ -95,6 +95,8 @@ class Settings(BaseSettings):
     max_query_rewrites: int = 1
     history_turns: int = 6
     max_upload_mb: int = 25
+    # Example questions offered in an empty chat (JSON list, empty = none). Only signed-in users see them.
+    suggested_questions: list[str] = []
     # Read scanned PDF pages (no text layer) with Tesseract OCR. Needs the optional packages in
     # requirements-ocr.txt and the Tesseract program (docker: build with INSTALL_OCR=true).
     ocr_enabled: bool = False

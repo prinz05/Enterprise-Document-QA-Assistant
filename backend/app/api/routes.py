@@ -383,6 +383,12 @@ async def me(user: db.User = Depends(current_user)):
     return user
 
 
+@router.get("/suggestions", response_model=list[str])
+async def suggestions(_user: db.User = Depends(current_user), settings: Settings = Depends(get_settings)):
+    """Example questions for an empty chat. Signed-in only: they can hint at what the documents cover."""
+    return settings.suggested_questions
+
+
 # ---- documents ---------------------------------------------------------
 def _document_out(doc: db.Document, owner_email: str | None) -> DocumentOut:
     out = DocumentOut.model_validate(doc)
