@@ -167,6 +167,11 @@ A nightly workflow (`.github/workflows/eval.yml`) runs the eval set against real
 | [Evaluation](docs/evaluation.md) | Eval set, metrics, results, building an eval set from your own documents |
 | [Configuration](docs/configuration.md) | All environment variables |
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to set up and open a pull request, and please follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## License and security
 
 Released under the [MIT License](LICENSE). To report a vulnerability, see [SECURITY.md](SECURITY.md). Changes are
