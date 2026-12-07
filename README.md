@@ -1,5 +1,8 @@
 # Enterprise Document Q&A Assistant (RAG)
 
+[![CI](https://github.com/prinz05/Enterprise-Document-QA-Assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/prinz05/Enterprise-Document-QA-Assistant/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/prinz05/Enterprise-Document-QA-Assistant/actions/workflows/codeql.yml/badge.svg)](https://github.com/prinz05/Enterprise-Document-QA-Assistant/actions/workflows/codeql.yml)
+
 A retrieval-augmented assistant that answers questions over internal documents **with cited sources**.
 Documents are chunked, embedded and indexed in **Qdrant** for **hybrid (vector + keyword) search**; a
 multi-step **LangGraph** agent running on **AWS Bedrock** retrieves, optionally **reranks**, grades and
