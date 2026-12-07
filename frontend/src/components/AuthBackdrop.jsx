@@ -1,3 +1,4 @@
+import { useTheme } from "../theme.js";
 import { useMediaQuery } from "../useMediaQuery.js";
 import Aurora from "../vendor/react-bits/Aurora.jsx";
 
@@ -5,7 +6,7 @@ const COLORS = ["#2f5bea", "#7b5cf0", "#2fb4ea"];
 
 /** Soft moving colour behind the sign-in card. Left out entirely when reduced motion is requested. */
 export default function AuthBackdrop() {
-  const dark = useMediaQuery("(prefers-color-scheme: dark)");
+  const dark = useTheme() === "dark";
   if (useMediaQuery("(prefers-reduced-motion: reduce)")) return null;
 
   return (

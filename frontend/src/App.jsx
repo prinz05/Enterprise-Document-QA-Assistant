@@ -5,6 +5,7 @@ import ChangePasswordDialog from "./components/ChangePasswordDialog.jsx";
 import AuthScreen from "./components/AuthScreen.jsx";
 import ChatMessage from "./components/ChatMessage.jsx";
 import Sidebar from "./components/Sidebar.jsx";
+import ThemeToggle from "./components/ThemeToggle.jsx";
 import { isNearBottom } from "./scroll.js";
 
 export default function App() {
@@ -257,6 +258,7 @@ function Workspace({ user, onSignOut }) {
         <header className="chat-header">
           <h1>Enterprise Document Q&amp;A</h1>
           <span className="muted">Answers grounded in your documents, with citations</span>
+          <ThemeToggle className="push-right" />
         </header>
 
         <section

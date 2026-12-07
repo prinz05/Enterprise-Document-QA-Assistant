@@ -122,13 +122,34 @@ test("a failed question can be retried, and the answer can be copied", async ({ 
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("[1]");
 });
 
+const LIGHT = "rgb(246, 247, 249)";
+const DARK = "rgb(18, 21, 28)";
+const background = (page) => () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+
 test("dark mode follows the system setting", async ({ page }) => {
-  const background = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/");
-  expect(await background()).toBe("rgb(246, 247, 249)");
+  await expect.poll(background(page)).toBe(LIGHT);
   await page.emulateMedia({ colorScheme: "dark" });
-  expect(await background()).toBe("rgb(18, 21, 28)");
+  await expect.poll(background(page)).toBe(DARK);
+});
+
+test("the sun and moon button switches the theme and the choice is remembered", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await expect.poll(background(page)).toBe(DARK);
+
+  await page.reload();
+  await expect.poll(background(page)).toBe(DARK); // kept although the system is light
+
+  await signUp(page); // the chat has the button too
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await expect.poll(background(page)).toBe(LIGHT);
+
+  // Back in step with the system, so it follows the system again.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(background(page)).toBe(DARK);
 });
 
 test("the sign-in background is left out when reduced motion is requested", async ({ page }) => {
