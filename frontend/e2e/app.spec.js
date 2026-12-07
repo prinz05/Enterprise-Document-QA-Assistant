@@ -131,6 +131,14 @@ test("dark mode follows the system setting", async ({ page }) => {
   expect(await background()).toBe("rgb(18, 21, 28)");
 });
 
+test("the sign-in background is left out when reduced motion is requested", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".auth-backdrop canvas")).toHaveCount(1);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator(".auth-backdrop")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+});
+
 test("one person's private documents are invisible to another", async ({ page, browser }) => {
   await signUp(page);
   await uploadSampleDocument(page); // private by default

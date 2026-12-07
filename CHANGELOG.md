@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A soft animated background on the sign-in screen and a shine on the progress text, both off when reduced motion is requested. They use two components from React Bits, which keep their own license (MIT + Commons Clause).
+
 ## 0.3.0 - 2026-12-07
 
 - Copy an answer with one click, and retry a question that failed or was stopped.

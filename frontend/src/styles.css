@@ -391,6 +391,28 @@ button.cite-marker:hover {
   padding: 24px;
 }
 
+/* The moving background sits behind the card and never catches clicks. */
+.auth-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.auth {
+  position: relative;
+}
+
+.auth > .auth-card {
+  position: relative;
+}
+
+/* High-contrast modes: draw the shining status as ordinary text. */
+@media (forced-colors: active) {
+  .shiny-text {
+    -webkit-text-fill-color: currentColor;
+  }
+}
+
 .auth-card {
   width: 100%;
   max-width: 380px;

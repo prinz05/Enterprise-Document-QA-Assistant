@@ -4,7 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 
 export default [
-  { ignores: ["dist", "playwright-report", "test-results"] },
+  { ignores: ["dist", "playwright-report", "test-results", "src/vendor"] }, // vendor: third-party, kept unchanged
   js.configs.recommended,
   {
     files: ["**/*.{js,jsx}"],
