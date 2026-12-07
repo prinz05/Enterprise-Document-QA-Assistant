@@ -92,7 +92,7 @@ frontend/              React (Vite) chat interface
   e2e/                 Playwright browser tests (and the screenshot generator)
 sample_docs/           five sample company documents used by the eval set
 docker-compose.yml     Postgres, Qdrant, backend, frontend
-.github/workflows/     CI (tests, lint, frontend, browser tests, Docker builds) and a nightly real-model eval
+.github/workflows/     CI (tests, lint, frontend, browser tests, Docker builds) and a manual real-model eval
 .github/dependabot.yml weekly dependency updates, grouped; risky major versions ignored
 ```
 
