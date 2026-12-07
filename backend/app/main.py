@@ -51,6 +51,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.upload_limiter = RateLimiter(
             settings.upload_rate_limit_per_hour, 3600, "Too many uploads. Please try again later."
         )
+        app.state.feedback_limiter = RateLimiter(
+            settings.feedback_rate_limit_per_minute, 60, "You are rating answers too quickly. Please wait a moment."
+        )
         # Emails per address per hour (verification and reset links): stops the app being used to spam an inbox.
         # Counted per (client, address) and, more loosely, per address, so one person can't use up an address's
         # quota and stop its real owner from getting a link.

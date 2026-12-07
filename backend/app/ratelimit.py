@@ -53,3 +53,8 @@ async def chat_rate_limit(request: Request, user: db.User = Depends(current_user
 async def upload_rate_limit(request: Request, user: db.User = Depends(current_user)) -> None:
     """FastAPI dependency: limit upload requests per signed-in user."""
     request.app.state.upload_limiter.check(user.id)
+
+
+async def feedback_rate_limit(request: Request, user: db.User = Depends(current_user)) -> None:
+    """FastAPI dependency: limit thumbs up / down clicks per signed-in user."""
+    request.app.state.feedback_limiter.check(user.id)

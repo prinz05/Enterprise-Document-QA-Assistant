@@ -37,7 +37,7 @@ from app.config import Settings
 from app.rag.graph import RAGAgent
 from app.rag.loader import SUPPORTED_EXTENSIONS, UnsupportedFileError, validate_upload
 from app.rag.vectorstore import VectorIndex
-from app.ratelimit import auth_rate_limit, chat_rate_limit, upload_rate_limit
+from app.ratelimit import auth_rate_limit, chat_rate_limit, feedback_rate_limit, upload_rate_limit
 from app.schemas import (
     ChatRequest,
     ChatResponse,
@@ -691,7 +691,7 @@ async def delete_conversation(
     await session.commit()
 
 
-@router.put("/messages/{message_id}/feedback", response_model=FeedbackOut)
+@router.put("/messages/{message_id}/feedback", response_model=FeedbackOut, dependencies=[Depends(feedback_rate_limit)])
 async def rate_answer(
     message_id: str,
     body: Feedback,
