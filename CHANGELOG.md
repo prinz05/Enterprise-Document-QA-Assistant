@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The API reports the release version (0.2.0) instead of a hard-coded 1.0.0.
+
 ## 0.2.0 - 2026-12-07
 
 - Quality and security tooling: ESLint for the frontend, a backend coverage floor (84%), `pip-audit` and `npm audit`, CodeQL, and Trivy image scans in CI.
