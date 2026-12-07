@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f6f7f9;
   --panel: #ffffff;
   --border: #e3e6ea;
@@ -18,21 +18,21 @@
   background: var(--bg);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #12151c;
-    --panel: #1a1f29;
-    --border: #2e3543;
-    --text: #e6e9ef;
-    --muted: #9aa3b2;
-    --accent: #8aa8ff;
-    --accent-soft: #232d4a;
-    --danger: #ff9b90;
-    --danger-soft: #3a2022;
-    --success: #8fd6a6;
-    --success-soft: #17301f;
-    --success-border: #2b5138;
-  }
+/* theme.js sets data-theme from the system setting or the sun / moon button. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #12151c;
+  --panel: #1a1f29;
+  --border: #2e3543;
+  --text: #e6e9ef;
+  --muted: #9aa3b2;
+  --accent: #8aa8ff;
+  --accent-soft: #232d4a;
+  --danger: #ff9b90;
+  --danger-soft: #3a2022;
+  --success: #8fd6a6;
+  --success-soft: #17301f;
+  --success-border: #2b5138;
 }
 
 :focus-visible {
@@ -389,6 +389,56 @@ button.cite-marker:hover {
   display: grid;
   place-items: center;
   padding: 24px;
+}
+
+/* The moving background sits behind the card and never catches clicks. */
+.auth-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.auth {
+  position: relative;
+}
+
+.auth > .auth-card {
+  position: relative;
+}
+
+/* High-contrast modes: draw the shining status as ordinary text. */
+@media (forced-colors: active) {
+  .shiny-text {
+    -webkit-text-fill-color: currentColor;
+  }
+}
+
+button.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.theme-toggle.corner {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}
+
+.theme-toggle.push-right {
+  margin-left: auto;
+  align-self: center;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .auth-card {

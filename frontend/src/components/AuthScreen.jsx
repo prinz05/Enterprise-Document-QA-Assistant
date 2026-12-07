@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { readLinkToken } from "../invite.js";
+import AuthBackdrop from "./AuthBackdrop.jsx";
 import PasswordField from "./PasswordField.jsx";
+import ThemeToggle from "./ThemeToggle.jsx";
 
 export default function AuthScreen({ onSignedIn }) {
   const [inviteToken] = useState(() => readLinkToken(window.location.search, "invite"));
@@ -94,6 +96,8 @@ export default function AuthScreen({ onSignedIn }) {
 
   return (
     <div className="auth">
+      <AuthBackdrop />
+      <ThemeToggle className="corner" />
       <form className="auth-card" onSubmit={submit}>
         <h1>Enterprise Document Q&amp;A</h1>
         <p className="muted">{subtitle}</p>

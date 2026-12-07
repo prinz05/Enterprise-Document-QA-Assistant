@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
 import { money } from "../format.js";
 import ResetPasswordDialog from "./ResetPasswordDialog.jsx";
+import ThemeToggle from "./ThemeToggle.jsx";
 
 export default function AdminPanel({ currentUser, onClose }) {
   const [stats, setStats] = useState(null);
@@ -69,7 +70,10 @@ export default function AdminPanel({ currentUser, onClose }) {
     <main className="admin">
       <header className="chat-header admin-header">
         <h1>Admin</h1>
-        <button onClick={onClose}>← Back to chat</button>
+        <div className="header-actions">
+          <ThemeToggle />
+          <button onClick={onClose}>← Back to chat</button>
+        </div>
       </header>
 
       <div className="admin-body">

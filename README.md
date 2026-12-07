@@ -174,5 +174,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to set up and open a pull request, and pl
 
 ## License and security
 
-Released under the [MIT License](LICENSE). To report a vulnerability, see [SECURITY.md](SECURITY.md). Changes are
+Released under the [MIT License](LICENSE), except the [React Bits components](frontend/src/vendor/react-bits/),
+which keep their own license (MIT + Commons Clause). To report a vulnerability, see [SECURITY.md](SECURITY.md). Changes are
 listed in the [changelog](CHANGELOG.md).

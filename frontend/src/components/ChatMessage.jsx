@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { remarkCitations } from "../citations.js";
 import { money } from "../format.js";
 import CopyButton from "./CopyButton.jsx";
+import StatusText from "./StatusText.jsx";
 
 function Citation({ c, open, onToggle, itemRef }) {
   return (
@@ -68,7 +69,9 @@ export default function ChatMessage({ message }) {
   return (
     <div className={`msg ${m.role}${m.streaming ? " streaming" : ""}`}>
       {m.streaming && !m.content ? (
-        <p className="status muted">{m.status}…</p>
+        <p className="status muted">
+          <StatusText text={`${m.status}…`} />
+        </p>
       ) : m.role === "assistant" ? (
         <ReactMarkdown
           remarkPlugins={[
