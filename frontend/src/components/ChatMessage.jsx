@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { remarkCitations } from "../citations.js";
 import { money } from "../format.js";
+import CopyButton from "./CopyButton.jsx";
 
 function Citation({ c, open, onToggle, itemRef }) {
   return (
@@ -98,6 +99,12 @@ export default function ChatMessage({ message }) {
               />
             ))}
           </ul>
+        </div>
+      )}
+
+      {m.role === "assistant" && !m.streaming && m.content && (
+        <div className="msg-actions">
+          <CopyButton text={m.content} />
         </div>
       )}
 

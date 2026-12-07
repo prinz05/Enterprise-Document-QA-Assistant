@@ -102,6 +102,35 @@ test("a streaming answer does not pull the reader back down after they scroll up
   expect(await box.evaluate((el) => el.scrollTop)).toBe(0); // left where the reader put it
 });
 
+test("a failed question can be retried, and the answer can be copied", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await signUp(page);
+  await uploadSampleDocument(page);
+
+  // The first attempt fails; the retry reaches the real backend.
+  await page.route("**/api/chat/stream", (route) => route.abort(), { times: 1 });
+  await ask(page, "How many PTO days can I carry over?");
+  await page.getByRole("button", { name: "Retry" }).click();
+
+  const answer = page.locator(".msg.assistant").last();
+  await expect(answer.locator(".sources")).toBeVisible();
+  await expect(page.locator(".msg.user")).toHaveCount(1); // the question is not repeated
+  await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
+
+  await answer.getByRole("button", { name: "Copy" }).click();
+  await expect(answer.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("[1]");
+});
+
+test("dark mode follows the system setting", async ({ page }) => {
+  const background = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  expect(await background()).toBe("rgb(246, 247, 249)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await background()).toBe("rgb(18, 21, 28)");
+});
+
 test("one person's private documents are invisible to another", async ({ page, browser }) => {
   await signUp(page);
   await uploadSampleDocument(page); // private by default
