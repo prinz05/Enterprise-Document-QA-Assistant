@@ -4,6 +4,7 @@
 
 - Quality and security tooling: ESLint for the frontend, a backend coverage floor (84%), `pip-audit` and `npm audit`, CodeQL, and Trivy image scans in CI.
 - The frontend container now runs nginx as an unprivileged user and listens on port 8080 inside the container (still published on 3000).
+- Both images apply the operating system's security updates at build time.
 - Contributor files: `CONTRIBUTING.md`, issue and pull request templates, `CODEOWNERS`, and an optional pre-commit config.
 - Easy-to-guess passwords are refused when a password is set (common passwords, keyboard runs, your own email); checked offline, sign-in is never blocked.
 - Admins can email invitations from the admin panel; the link is always shown too, so a mail failure never loses an invitation.
