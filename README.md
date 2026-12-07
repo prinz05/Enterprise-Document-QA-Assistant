@@ -154,8 +154,8 @@ SCREENSHOTS=1 npm run e2e -- screenshots                     # redraw docs/scree
 
 Type checking and linting run in CI (`mypy`, `ruff`).
 
-A nightly workflow (`.github/workflows/eval.yml`) runs the eval set against real Bedrock; it needs
-`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
+A manual workflow (`.github/workflows/eval.yml`, started from the Actions tab) runs the eval set against real
+Bedrock; it needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
 
 ## Documentation
 

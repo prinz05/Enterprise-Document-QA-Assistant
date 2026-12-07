@@ -1,10 +1,9 @@
-name: Nightly eval (real Bedrock)
+name: Eval (real Bedrock)
 
 # Runs the evaluation set against the real models to catch quality regressions.
+# Manual only (Actions > Eval > Run workflow), since every run calls Bedrock and costs money.
 # Needs repository secrets AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (and optionally AWS_REGION).
 on:
-  schedule:
-    - cron: "0 3 * * *"
   workflow_dispatch:
 
 jobs:
@@ -22,7 +21,7 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
       - name: Run eval
-        run: python -m eval.run_eval --label nightly
+        run: python -m eval.run_eval --label manual
         env:
           LLM_PROVIDER: bedrock
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}

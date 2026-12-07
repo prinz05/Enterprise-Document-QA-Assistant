@@ -148,7 +148,7 @@ while it tries IPv6 first.
 - **Logs**: `docker compose logs backend`. Set `LOG_FORMAT=json` for one structured line per event; every request has an
   id (also returned as `X-Request-ID`) that appears in its log lines.
 - **Audit log**: admin actions are in the Admin panel (`GET /api/admin/audit`).
-- **Quality and cost**: set the Langfuse keys for traces, and run the nightly eval (see
+- **Quality and cost**: set the Langfuse keys for traces, and run the real-model eval (see
   [Evaluation](evaluation.md)) to catch quality regressions.
 
 [Back to README](../README.md)
