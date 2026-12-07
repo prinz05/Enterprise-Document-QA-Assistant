@@ -111,14 +111,7 @@ export default function Sidebar({
       </ul>
 
       <h2>My documents</h2>
-      <input
-        ref={fileRef}
-        type="file"
-        multiple
-        accept=".pdf,.docx,.md,.markdown,.txt"
-        hidden
-        onChange={handleFiles}
-      />
+      <input ref={fileRef} type="file" multiple accept=".pdf,.docx,.md,.markdown,.txt" hidden onChange={handleFiles} />
       <button onClick={() => fileRef.current?.click()} disabled={uploading}>
         {uploading ? "Uploading…" : "Upload documents"}
       </button>
@@ -129,13 +122,7 @@ export default function Sidebar({
       <ul className="list">
         {mine.length === 0 && <li className="muted">No documents yet</li>}
         {mine.map((d) => (
-          <DocumentItem
-            key={d.id}
-            doc={d}
-            isOwner
-            onDelete={onDeleteDocument}
-            onSetVisibility={onSetVisibility}
-          />
+          <DocumentItem key={d.id} doc={d} isOwner onDelete={onDeleteDocument} onSetVisibility={onSetVisibility} />
         ))}
       </ul>
 

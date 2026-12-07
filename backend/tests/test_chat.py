@@ -41,9 +41,7 @@ def test_chat_without_documents_abstains(client, alice):
 
 def test_conversations_are_private_to_their_user(client, alice, bob):
     upload(client, alice)
-    conv_id = client.post("/api/chat", json={"question": "How many PTO days?"}, headers=alice).json()[
-        "conversation_id"
-    ]
+    conv_id = client.post("/api/chat", json={"question": "How many PTO days?"}, headers=alice).json()["conversation_id"]
     assert client.get("/api/conversations", headers=bob).json() == []
     assert client.get(f"/api/conversations/{conv_id}/messages", headers=bob).status_code == 404
     assert client.delete(f"/api/conversations/{conv_id}", headers=bob).status_code == 404

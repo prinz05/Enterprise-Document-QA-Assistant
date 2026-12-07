@@ -90,8 +90,11 @@ def test_daily_token_budget_blocks_further_questions(tmp_path):
                 await s.flush()
                 s.add(
                     db.Message(
-                        conversation_id=conversation.id, role="assistant", content="x",
-                        input_tokens=tokens, output_tokens=0,
+                        conversation_id=conversation.id,
+                        role="assistant",
+                        content="x",
+                        input_tokens=tokens,
+                        output_tokens=0,
                     )
                 )
                 await s.commit()
@@ -243,7 +246,7 @@ def test_an_invitation_can_be_emailed_and_the_link_still_works(tmp_path):
         admin = admin_with_mailer(c, mailer)
         r = c.post("/api/admin/invites", json={"email": "New@Example.com", "send_email": True}, headers=admin)
         assert r.status_code == 201 and r.json()["emailed"] is True
-        (to, subject, body), = mailer.sent
+        ((to, subject, body),) = mailer.sent
         assert to == "new@example.com" and "invited" in subject.lower()
         assert r.json()["link"] in body and ADMIN[0] in body
         assert sign_up(c, "new@example.com", r.json()["link"].split("invite=")[1]).status_code == 201

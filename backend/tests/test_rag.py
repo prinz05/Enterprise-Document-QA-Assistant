@@ -31,7 +31,11 @@ def doc(text: str, doc_id: str, owner: str = "u1", visibility: str = "private") 
 def test_chunking_keeps_metadata():
     pages = extract_pages("handbook.md", (SAMPLE_DOCS / "employee_handbook.md").read_bytes())
     chunks = chunk_pages(
-        pages, document_id="d1", source="handbook.md", chunk_size=300, chunk_overlap=50,
+        pages,
+        document_id="d1",
+        source="handbook.md",
+        chunk_size=300,
+        chunk_overlap=50,
         extra_metadata={"owner_id": "u1", "visibility": "shared"},
     )
     assert len(chunks) > 3

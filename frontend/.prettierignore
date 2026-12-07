@@ -1,0 +1,6 @@
+# Third-party components, kept byte-for-byte unchanged (MIT + Commons Clause)
+src/vendor/
+dist/
+playwright-report/
+test-results/
+package-lock.json

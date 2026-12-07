@@ -13,7 +13,12 @@
   --success: #166534;
   --success-soft: #e7f6ec;
   --success-border: #b7e0c4;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
   color: var(--text);
   background: var(--bg);
 }

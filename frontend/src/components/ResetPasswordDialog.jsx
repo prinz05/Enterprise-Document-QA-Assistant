@@ -32,7 +32,13 @@ export default function ResetPasswordDialog({ email, onSubmit, onClose }) {
         <p className="muted">
           Set a new password for <strong>{email}</strong>. They will be signed out everywhere and must sign in again.
         </p>
-        <PasswordField label="New password (8+ characters)" value={password} onChange={setPassword} autoComplete="new-password" autoFocus />
+        <PasswordField
+          label="New password (8+ characters)"
+          value={password}
+          onChange={setPassword}
+          autoComplete="new-password"
+          autoFocus
+        />
         <PasswordField label="Repeat new password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
         {error && (
           <div className="error inline" role="alert">

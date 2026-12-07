@@ -153,7 +153,7 @@ E2E_PYTHON=../backend/.venv/Scripts/python.exe npm run e2e   # E2E_PYTHON: a Pyt
 SCREENSHOTS=1 npm run e2e -- screenshots                     # redraw docs/screenshot.png and docs/admin.png
 ```
 
-Type checking and linting run in CI (`mypy`, `ruff`).
+Type checking, linting and formatting are checked in CI (`mypy`, `ruff`, ESLint, Prettier).
 
 A manual workflow (`.github/workflows/eval.yml`, started from the Actions tab) runs the eval set against real
 Bedrock; it needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.

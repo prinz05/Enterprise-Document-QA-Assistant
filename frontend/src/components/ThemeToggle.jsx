@@ -15,7 +15,13 @@ export default function ThemeToggle({ className = "" }) {
   const label = dark ? "Switch to light mode" : "Switch to dark mode";
 
   return (
-    <button type="button" className={`theme-toggle ${className}`.trim()} onClick={toggleTheme} aria-label={label} title={label}>
+    <button
+      type="button"
+      className={`theme-toggle ${className}`.trim()}
+      onClick={toggleTheme}
+      aria-label={label}
+      title={label}
+    >
       <svg
         viewBox="0 0 24 24"
         width="18"

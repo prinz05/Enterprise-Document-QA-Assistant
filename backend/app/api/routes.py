@@ -279,9 +279,7 @@ async def invite_details(token: str = Query(max_length=200), session: AsyncSessi
 
 
 @router.post("/auth/verify-email", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
-async def verify_email(
-    body: TokenRequest, request: Request, session: AsyncSession = Depends(get_session)
-):
+async def verify_email(body: TokenRequest, request: Request, session: AsyncSession = Depends(get_session)):
     """Confirm an email address from the emailed link; signs the user in."""
     record = await linktokens.lookup(session, body.token, "verify")
     user = await session.get(db.User, record.subject) if record else None
@@ -324,9 +322,7 @@ async def forgot_password(
 
 
 @router.post("/auth/reset-password", response_model=TokenOut, dependencies=[Depends(auth_rate_limit)])
-async def reset_password(
-    body: ResetConfirm, request: Request, session: AsyncSession = Depends(get_session)
-):
+async def reset_password(body: ResetConfirm, request: Request, session: AsyncSession = Depends(get_session)):
     """Choose a new password with the emailed link. The link works once; every other sign-in ends."""
     record = await linktokens.lookup(session, body.token, "reset")
     user = await session.get(db.User, record.subject) if record else None

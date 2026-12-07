@@ -57,11 +57,17 @@ test("upload a document, ask about it, and see where the answer came from", asyn
   await expect(answer.getByRole("button", { name: /employee_handbook\.md/ }).first()).toBeVisible();
 
   // Opening a source shows the passage it came from.
-  await answer.getByRole("button", { name: /employee_handbook\.md/ }).first().click();
+  await answer
+    .getByRole("button", { name: /employee_handbook\.md/ })
+    .first()
+    .click();
   await expect(answer.locator("blockquote")).toBeVisible();
 
   // So does the [n] marker inside the answer itself.
-  await answer.getByRole("button", { name: /employee_handbook\.md/ }).first().click(); // close it again
+  await answer
+    .getByRole("button", { name: /employee_handbook\.md/ })
+    .first()
+    .click(); // close it again
   await expect(answer.locator("blockquote")).toHaveCount(0);
   await answer.locator(".cite-marker").first().click();
   await expect(answer.locator("blockquote")).toBeVisible();

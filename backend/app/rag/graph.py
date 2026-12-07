@@ -113,9 +113,7 @@ class RAGAgent:
         msg = await self.grader.ainvoke(
             [
                 SystemMessage(prompts.CONTEXTUALIZE_SYSTEM),
-                HumanMessage(
-                    f"Conversation history:\n{_format_history(history)}\n\nQuestion: {state['question']}"
-                ),
+                HumanMessage(f"Conversation history:\n{_format_history(history)}\n\nQuestion: {state['question']}"),
             ],
             config={"run_name": "contextualize"},
         )
@@ -177,10 +175,7 @@ class RAGAgent:
             [
                 SystemMessage(prompts.ANSWER_SYSTEM),
                 *(state.get("history") or []),
-                HumanMessage(
-                    f"Source passages:\n\n{prompts.format_passages(docs)}\n\n"
-                    f"Question: {state['question']}"
-                ),
+                HumanMessage(f"Source passages:\n\n{prompts.format_passages(docs)}\n\nQuestion: {state['question']}"),
             ],
             config={"run_name": "generate_answer"},
         )
@@ -225,7 +220,6 @@ class RAGAgent:
         state = {"question": question, "history": history or [], "user_id": user_id}
         return await self.graph.ainvoke(state, config=config)
 
-
     def astream_events(
         self,
         question: str,
@@ -236,6 +230,7 @@ class RAGAgent:
         """Stream LangGraph events: node starts, LLM token chunks and the final state."""
         state = {"question": question, "history": history or [], "user_id": user_id}
         return self.graph.astream_events(state, config=config, version="v2")
+
 
 def history_to_messages(rows: list[tuple[str, str]]) -> list[BaseMessage]:
     return [HumanMessage(c) if role == "user" else AIMessage(c) for role, c in rows]

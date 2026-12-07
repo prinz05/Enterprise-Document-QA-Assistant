@@ -8,5 +8,7 @@ export default function StatusText({ text }) {
   if (useMediaQuery("(prefers-reduced-motion: reduce)")) return text;
 
   // The component needs real colour values, not CSS variables: these mirror --muted and --text / --accent.
-  return <ShinyText text={text} color={dark ? "#9aa3b2" : "#6b7280"} shineColor={dark ? "#ffffff" : "#2f5bea"} speed={1.6} />;
+  return (
+    <ShinyText text={text} color={dark ? "#9aa3b2" : "#6b7280"} shineColor={dark ? "#ffffff" : "#2f5bea"} speed={1.6} />
+  );
 }

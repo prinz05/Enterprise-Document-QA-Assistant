@@ -109,9 +109,7 @@ def extract_pages(filename: str, data: bytes, *, ocr: bool = False) -> list[Page
         return [Page(_docx_text(docx.Document(io.BytesIO(data))), None)]
     if ext in {".txt", ".md", ".markdown"}:
         return [Page(data.decode("utf-8", errors="replace"), None)]
-    raise UnsupportedFileError(
-        f"Unsupported file type '{ext}'. Supported: {', '.join(sorted(SUPPORTED_EXTENSIONS))}"
-    )
+    raise UnsupportedFileError(f"Unsupported file type '{ext}'. Supported: {', '.join(sorted(SUPPORTED_EXTENSIONS))}")
 
 
 def _docx_text(document) -> str:
