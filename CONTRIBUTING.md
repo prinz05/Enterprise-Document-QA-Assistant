@@ -1,6 +1,7 @@
 # Contributing
 
 Thanks for helping out. Small, focused pull requests are easiest to review.
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Set up
 
