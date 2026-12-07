@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-07
 
 - A sun and moon button switches between light and dark mode; until you use it, the system setting applies.
 - A soft animated background on the sign-in screen and a shine on the progress text, both off when reduced motion is requested. They use two components from React Bits, which keep their own license (MIT + Commons Clause).
