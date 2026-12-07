@@ -112,6 +112,12 @@ export default function AdminPanel({ currentUser, onClose }) {
                 spent ({stats.input_tokens} in / {stats.output_tokens} out tokens)
               </span>
             </div>
+            <div>
+              <strong>
+                {stats.answers_rated_up} / {stats.answers_rated_down}
+              </strong>
+              <span>answers rated good / bad</span>
+            </div>
           </div>
         )}
 

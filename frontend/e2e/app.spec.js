@@ -70,6 +70,31 @@ test("upload a document, ask about it, and see where the answer came from", asyn
   await expect(page.locator(".sidebar")).toContainText("Conversations");
 });
 
+test("an answer can be rated, and the rating is still there after a reload", async ({ page }) => {
+  await signUp(page);
+  await uploadSampleDocument(page);
+  await ask(page, "How many PTO days can I carry over?");
+  const answer = page.locator(".msg.assistant").last();
+  await expect(answer.locator(".sources")).toBeVisible();
+
+  const good = answer.getByRole("button", { name: "Good answer" });
+  const bad = answer.getByRole("button", { name: "Bad answer" });
+  await good.click();
+  await expect(good).toHaveAttribute("aria-pressed", "true");
+  await bad.click(); // changing your mind
+  await expect(bad).toHaveAttribute("aria-pressed", "true");
+  await expect(good).toHaveAttribute("aria-pressed", "false");
+  await expect(answer).toContainText("Thanks for the feedback");
+
+  await page.reload();
+  await page.locator(".sidebar li button.link").first().click();
+  const reloaded = page.locator(".msg.assistant").last();
+  await expect(reloaded.getByRole("button", { name: "Bad answer" })).toHaveAttribute("aria-pressed", "true");
+
+  await reloaded.getByRole("button", { name: "Bad answer" }).click(); // pressing it again takes it back
+  await expect(reloaded.getByRole("button", { name: "Bad answer" })).toHaveAttribute("aria-pressed", "false");
+});
+
 test("a streaming answer does not pull the reader back down after they scroll up", async ({ page }) => {
   // A hand-driven answer stream, so the test decides when each piece arrives.
   await page.addInitScript(() => {

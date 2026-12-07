@@ -4,7 +4,7 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePath
 from typing import Literal
 
@@ -46,6 +46,8 @@ from app.schemas import (
     DocumentOut,
     DocumentUpdate,
     EmailRequest,
+    Feedback,
+    FeedbackOut,
     MessageOut,
     PasswordChange,
     PublicConfig,
@@ -687,3 +689,24 @@ async def delete_conversation(
     conversation = await _own_conversation(session, conversation_id, user)
     await session.delete(conversation)
     await session.commit()
+
+
+@router.put("/messages/{message_id}/feedback", response_model=FeedbackOut)
+async def rate_answer(
+    message_id: str,
+    body: Feedback,
+    user: db.User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Thumbs up or down on one of your own answers; ``null`` takes the rating back."""
+    message = await session.scalar(
+        select(db.Message)
+        .join(db.Conversation, db.Message.conversation_id == db.Conversation.id)
+        .where(db.Message.id == message_id, db.Conversation.user_id == user.id, db.Message.role == "assistant")
+    )
+    if message is None:
+        raise HTTPException(404, "Answer not found")
+    message.rating = body.rating
+    message.rated_at = datetime.now(UTC) if body.rating else None
+    await session.commit()
+    return FeedbackOut(message_id=message.id, rating=message.rating)

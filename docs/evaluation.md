@@ -50,6 +50,23 @@ Each draft records the passage it came from and is marked `"reviewed": false`. R
 delete it, set `"reviewed": true`, and add it to your dataset. `run_eval` skips unreviewed items unless you
 pass `--include-unreviewed`, so model-written questions never count without a human check.
 
+### From thumbs up / down in the app
+
+Every answer has a thumbs up and a thumbs down button. To turn rated answers into draft eval items, run this
+where the backend can reach its database (`DATABASE_URL`):
+
+```bash
+python -m eval.export_feedback --out eval/feedback.jsonl        # both ratings
+python -m eval.export_feedback --rating down --out eval/feedback.jsonl
+```
+
+Each item holds the question that was asked and the answer it got (`rated_answer`). A thumbs-up answer
+becomes the draft reference answer, with its sources as the expected sources; for a thumbs-down answer you
+write both yourself. The items are real questions from real users, so remove anything personal before adding
+them to the dataset. Like generated items, they start as `"reviewed": false`.
+
+Admins see only the number of answers rated good and bad, in the Admin panel; never the questions or answers.
+
 ## Metrics
 
 | Metric | What it measures |

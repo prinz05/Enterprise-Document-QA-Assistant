@@ -26,6 +26,7 @@ Endpoints under `/api/admin` need an admin account (`403` otherwise). All endpoi
 | `GET` | `/api/conversations` | Your conversations (`limit` ≤ 200, `offset`) |
 | `GET` | `/api/conversations/{id}/messages` | Conversation history (`limit` ≤ 1000, `offset`) |
 | `DELETE` | `/api/conversations/{id}` | Delete a conversation |
+| `PUT` | `/api/messages/{id}/feedback` | Rate one of your own answers: `{"rating": "up"}`, `"down"`, or `null` to take it back |
 | `GET` | `/api/health` | Health and config |
 | `GET` | `/api/health/ready` | Readiness probe: `200` only if Postgres and Qdrant respond, otherwise `503` |
 
@@ -61,7 +62,7 @@ Admins see account and document **metadata** only: never other users' conversati
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/admin/stats` | User, document, conversation and message counts; total tokens and cost |
+| `GET` | `/api/admin/stats` | User, document, conversation and message counts; total tokens and cost; how many answers were rated good and bad |
 | `GET` | `/api/admin/users` | All users with document and conversation counts (`limit` ≤ 500, `offset`) |
 | `PATCH` | `/api/admin/users/{id}` | `{is_active?, is_admin?}`: disable/enable an account, grant/revoke admin |
 | `GET` | `/api/admin/audit` | What admins did (invites, disables, role changes, password resets, deletions), newest first |

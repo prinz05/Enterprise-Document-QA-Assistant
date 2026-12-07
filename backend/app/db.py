@@ -100,6 +100,10 @@ class Message(Base):
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # The asker's thumbs up / down on an answer: "up", "down" or None. Feeds the evaluation set
+    # (see eval/export_feedback.py); admins only ever see the totals.
+    rating: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    rated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")

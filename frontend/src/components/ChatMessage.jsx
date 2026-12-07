@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { remarkCitations } from "../citations.js";
 import { money } from "../format.js";
 import CopyButton from "./CopyButton.jsx";
+import FeedbackButtons from "./FeedbackButtons.jsx";
 import StatusText from "./StatusText.jsx";
 
 function Citation({ c, open, onToggle, itemRef }) {
@@ -108,6 +109,7 @@ export default function ChatMessage({ message }) {
       {m.role === "assistant" && !m.streaming && m.content && (
         <div className="msg-actions">
           <CopyButton text={m.content} />
+          {m.id && <FeedbackButtons messageId={m.id} initial={m.rating ?? null} />}
         </div>
       )}
 
