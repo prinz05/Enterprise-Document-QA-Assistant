@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dependabot checks once a month instead of weekly, and puts major-version updates in one separate grouped pull request, so fewer emails and pull requests arrive.
 - Rating answers is rate limited per user (`FEEDBACK_RATE_LIMIT_PER_MINUTE`, default 60).
 - Code formatting is checked in CI (Ruff for the backend, Prettier for the frontend).
 
