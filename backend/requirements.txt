@@ -1,4 +1,4 @@
-fastapi>=0.115
+fastapi>=0.167.0
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
 pydantic-settings>=2.4
