@@ -1,28 +1,36 @@
-# Weekly pull requests for outdated dependencies and security fixes.
-# Minor and patch updates arrive as one grouped PR per ecosystem. Major versions of the runtime and
-# framework pieces are ignored here: upgrade those deliberately (see docs/deployment.md, "Upgrading").
+# Monthly pull requests for outdated dependencies and security fixes (security fixes still arrive straight away).
+# Safe minor and patch updates arrive as one grouped PR per ecosystem; major versions arrive together as a second
+# grouped PR that needs a careful look. Major versions of the runtime and framework pieces are ignored here:
+# upgrade those deliberately (see docs/deployment.md, "Upgrading").
+# open-pull-requests-limit keeps the number of open PRs (and so the emails) small.
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /backend
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 3
     # constraints.txt pins every package, including ones we never import, as one tested set. Bumping a single
     # pin breaks the install (pip cannot resolve it), so those are refreshed together by hand instead.
     exclude-paths: ["constraints.txt"]
     groups:
       python-minor-and-patch:
         update-types: [minor, patch]
+      python-major:
+        update-types: [major]
     ignore:
       - dependency-name: python-dateutil
         update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /frontend
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 3
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+      npm-major:
+        update-types: [major]
     ignore:
       # React, its renderer and the build tool move together; upgrade them by hand.
       - dependency-name: react
@@ -36,14 +44,14 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       actions:
         patterns: ["*"]
   - package-ecosystem: docker
     directory: /backend
     schedule:
-      interval: weekly
+      interval: monthly
     ignore:
       # Stay on a released, long-term-supported Python until the app is tested on the next one.
       - dependency-name: python
@@ -51,7 +59,7 @@ updates:
   - package-ecosystem: docker
     directory: /frontend
     schedule:
-      interval: weekly
+      interval: monthly
     ignore:
       # Odd-numbered Node releases are not long-term-support.
       - dependency-name: node

@@ -88,7 +88,7 @@ git pull
 docker compose up -d --build
 ```
 
-Dependabot opens grouped weekly pull requests for minor and patch updates. It deliberately ignores major versions of
+Dependabot opens grouped monthly pull requests: one for minor and patch updates, one for other major versions. It ignores major versions of
 React, Vite, Python and Node: upgrade those by hand on a branch, run the full tests and the browser tests, and only then
 change the version in `.github/dependabot.yml` or the Dockerfile.
 
