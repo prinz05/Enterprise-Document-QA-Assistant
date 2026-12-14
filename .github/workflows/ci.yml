@@ -36,7 +36,13 @@ jobs:
         env:
           TEST_POSTGRES_URL: postgresql+asyncpg://rag:rag@localhost:5432/rag_test
       - name: Dependency vulnerability audit
-        run: pip-audit -r constraints.txt --no-deps --disable-pip
+        # orjson 3.13.0 (pulled in by langsmith and langgraph-sdk; our code never imports it) has four advisories
+        # published 2026-12-08..10 and no fixed release yet. Ignored until a newer orjson exists; then remove
+        # these four flags and bump orjson in constraints.txt. Anything else found still fails the build.
+        run: >-
+          pip-audit -r constraints.txt --no-deps --disable-pip
+          --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404
+          --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
       - uses: actions/upload-artifact@v7
         with:
           name: coverage-xml
