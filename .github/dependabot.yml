@@ -21,6 +21,9 @@ updates:
     ignore:
       - dependency-name: python-dateutil
         update-types: ["version-update:semver-major"]
+      # constraints.txt pins fastapi, so any higher minimum in requirements.txt makes the Docker build fail
+      # (ResolutionImpossible). Raise fastapi by hand together with the whole pinned set, then remove this rule.
+      - dependency-name: fastapi
   - package-ecosystem: npm
     directory: /frontend
     schedule:
